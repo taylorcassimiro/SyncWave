@@ -1,0 +1,6 @@
+{
+  "name": "SyncWave",
+  "description": "Assista vídeos locais, filmes, músicas e streams da web em sincronia com amigos com áudio Bluetooth A2DP de alta fidelidade e voz Push-to-Talk.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
