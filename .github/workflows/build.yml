@@ -23,7 +23,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Compilar APK Debug
-        run: ./gradlew assembleDebug
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Disponibilizar APK para download
         uses: actions/upload-artifact@v4
