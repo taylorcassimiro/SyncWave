@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -34,17 +34,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,13 +60,24 @@ import androidx.compose.ui.unit.dp
 import com.example.auth.NeonAvatarPalette
 import com.example.auth.UserProfile
 import com.example.media.ImageBase64Codec
+import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.components.CinemaSecondaryButton
+import com.example.ui.components.CinemaSurfaceCard
+import com.example.ui.components.CinemaSurfaceLevel
 import com.example.ui.components.UserAvatarCircle
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.AlertCoral
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.components.cinemaTextFieldColors
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaBorderSubtle
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaCoralAmberBrush
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
 import kotlinx.coroutines.launch
 
 @Composable
@@ -117,13 +124,13 @@ fun ProfileTabScreen(
         }
     }
 
-    Box(
+    CinemaAmbientBackdrop(
         modifier = modifier
-            .fillMaxSize()
-            .background(ObsidianBackground)
             .padding(contentPadding)
             .imePadding(),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.TopCenter,
+        warmGlowAlpha = 0.16f,
+        coolGlowAlpha = 0.14f
     ) {
         Column(
             modifier = Modifier
@@ -139,36 +146,32 @@ fun ProfileTabScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Seu Perfil",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    text = "Seu perfil",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = CinemaTextPrimary
                 )
                 Text(
-                    text = "Personalize sua foto, nome, biografia e a cor do seu avatar.",
+                    text = "Personalize como você aparece na sala para quem assiste com você.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = CinemaTextSecondary
                 )
             }
 
             // Avatar Photo Selector Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceVariant),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, selectedColor.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            CinemaSurfaceCard(
+                level = CinemaSurfaceLevel.Raised,
+                cornerRadius = 24.dp,
+                borderColor = selectedColor.copy(alpha = 0.42f),
+                contentPadding = PaddingValues(20.dp)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(112.dp)
+                            .size(114.dp)
                             .clickable(enabled = !isProcessingPhoto) {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -190,11 +193,11 @@ fun ProfileTabScreen(
                                 modifier = Modifier
                                     .size(104.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                    .background(CinemaPlumVoid.copy(alpha = 0.65f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(
-                                    color = AcousticCyan,
+                                    color = CinemaCoral,
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -204,16 +207,16 @@ fun ProfileTabScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .size(34.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(AcousticCyan)
-                                .border(2.dp, ObsidianSurfaceVariant, CircleShape),
+                                .background(CinemaCoralAmberBrush)
+                                .border(2.dp, CinemaPlumSurfaceRaised, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.CameraAlt,
                                 contentDescription = "Escolher foto de perfil",
-                                tint = ObsidianBackground,
+                                tint = CinemaInkOnAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -222,15 +225,14 @@ fun ProfileTabScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = draftName.trim().ifBlank { currentUser.username },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge,
+                            color = CinemaTextPrimary
                         )
                         if (currentUser.email.isNotBlank()) {
                             Text(
                                 text = currentUser.email,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = CinemaTextSecondary
                             )
                         }
                     }
@@ -239,28 +241,19 @@ fun ProfileTabScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        CinemaSecondaryButton(
+                            text = if (draftPhotoBase64.isBlank()) "Escolher foto" else "Trocar foto",
                             onClick = {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
                             enabled = !isProcessingPhoto,
-                            shape = RoundedCornerShape(12.dp),
+                            leadingIcon = Icons.Filled.CameraAlt,
+                            iconTint = CinemaAmber,
+                            height = 44.dp,
                             modifier = Modifier.testTag("profile_pick_photo_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CameraAlt,
-                                contentDescription = null,
-                                tint = AcousticCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (draftPhotoBase64.isBlank()) "Escolher Foto" else "Trocar Foto",
-                                color = Color.White
-                            )
-                        }
+                        )
 
                         if (draftPhotoBase64.isNotBlank()) {
                             TextButton(
@@ -270,11 +263,11 @@ fun ProfileTabScreen(
                                 Icon(
                                     imageVector = Icons.Filled.DeleteOutline,
                                     contentDescription = null,
-                                    tint = AlertCoral,
+                                    tint = CinemaDanger,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Remover", color = AlertCoral)
+                                Text("Remover", color = CinemaDanger)
                             }
                         }
                     }
@@ -282,20 +275,15 @@ fun ProfileTabScreen(
             }
 
             // Profile Details Editor Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
+            CinemaSurfaceCard(
+                level = CinemaSurfaceLevel.Base,
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(18.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     OutlinedTextField(
                         value = draftName,
-                        onValueChange = { draftName = it.take(24) },
+                        onValueChange = { draftName = it.take(30) },
                         singleLine = true,
                         label = { Text("Nome de usuário") },
                         leadingIcon = {
@@ -305,11 +293,8 @@ fun ProfileTabScreen(
                                 tint = selectedColor
                             )
                         },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = selectedColor,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        colors = cinemaTextFieldColors(focusColor = selectedColor),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("profile_username_input")
@@ -321,26 +306,23 @@ fun ProfileTabScreen(
                         minLines = 3,
                         maxLines = 4,
                         label = { Text("Biografia") },
-                        placeholder = { Text("Conte um pouco sobre seus filmes, séries ou músicas favoritas...") },
+                        placeholder = { Text("Seus filmes, séries ou gêneros favoritos para assistir junto...") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.EditNote,
                                 contentDescription = "Biografia",
-                                tint = AcousticCyan
+                                tint = CinemaViolet
                             )
                         },
                         supportingText = {
                             Text(
                                 text = "${draftBio.length}/180",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = CinemaTextSecondary
                             )
                         },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AcousticCyan,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaViolet),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("profile_bio_input")
@@ -348,10 +330,9 @@ fun ProfileTabScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Cor do Avatar",
+                            text = "Cor do avatar",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
+                            color = CinemaTextPrimary
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(NeonAvatarPalette.colors) { hex ->
@@ -372,7 +353,7 @@ fun ProfileTabScreen(
                                             .background(swatchColor)
                                             .border(
                                                 width = if (isSelected) 2.5.dp else 1.dp,
-                                                color = if (isSelected) Color.White else Color.Black.copy(alpha = 0.4f),
+                                                color = if (isSelected) CinemaTextPrimary else Color.Black.copy(alpha = 0.4f),
                                                 shape = CircleShape
                                             ),
                                         contentAlignment = Alignment.Center
@@ -381,7 +362,7 @@ fun ProfileTabScreen(
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = "Cor selecionada",
-                                                tint = ObsidianBackground,
+                                                tint = CinemaPlumVoid,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -391,44 +372,30 @@ fun ProfileTabScreen(
                         }
                     }
 
-                    Button(
+                    CinemaPrimaryGradientButton(
+                        text = "Salvar alterações",
                         onClick = {
                             onSaveProfile(draftName, draftBio, draftColor, draftPhotoBase64)
                         },
                         enabled = !isSaving && !isProcessingPhoto && draftName.trim().length >= 2,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AcousticCyan,
-                            contentColor = ObsidianBackground
-                        ),
+                        isLoading = isSaving,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
                             .testTag("profile_save_button")
-                    ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(
-                                color = ObsidianBackground,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "Salvar Alterações",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    )
                 }
             }
 
-            HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
+            HorizontalDivider(color = CinemaBorderSubtle.copy(alpha = 0.5f))
 
             OutlinedButton(
                 onClick = onSignOut,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertCoral),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, CinemaDanger.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = CinemaDanger.copy(alpha = 0.08f),
+                    contentColor = CinemaDanger
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
@@ -441,7 +408,7 @@ fun ProfileTabScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Sair da Conta",
+                    text = "Sair da conta",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )

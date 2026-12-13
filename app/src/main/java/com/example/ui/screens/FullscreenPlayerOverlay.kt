@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,16 +72,21 @@ import com.example.ui.components.RaveFloatingChatOverlay
 import com.example.ui.components.ResizeModeIndicatorBadge
 import com.example.ui.components.RoomChatInputBar
 import com.example.ui.components.toExoPlayerResizeMode
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaCoralAmberBrush
+import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaPresenceGreen
+import com.example.ui.theme.CinemaTextPrimary
 import kotlinx.coroutines.delay
 
 /**
  * Cinema Fullscreen Video Player:
  * - Tap anywhere on the video toggles all HUD controls on/off.
  * - Controls auto-hide after 3.5 seconds of inactivity (except while holding mic or typing in chat).
- * - When visible: large centered Play/Pause button (permission-gated), aspect-ratio toggle,
- *   chat toggle, hold-to-talk mic button, participants indicator, and exit fullscreen button.
+ * - When visible: large centered Coral->Amber Play/Pause button (permission-gated), aspect-ratio toggle,
+ *   chat toggle, hold-to-talk mic button, participants presence pills, and exit fullscreen button.
  * - When hidden: EVERY UI element is hidden EXCEPT incoming floating chat message pills.
  */
 @OptIn(UnstableApi::class)
@@ -226,9 +232,9 @@ fun FullscreenPlayerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.22f))
+                    .background(CinemaPlumVoid.copy(alpha = 0.28f))
             ) {
-                // Top-Left: Compact participant speaking list
+                // Top-Left: Compact participant presence list (Green strictly for presence)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -239,17 +245,17 @@ fun FullscreenPlayerOverlay(
                         val speaking = participant.isSpeaking
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (speaking) SignalEmerald.copy(alpha = 0.24f)
-                                    else Color.Black.copy(alpha = 0.42f)
+                                    if (speaking) CinemaPresenceGreen.copy(alpha = 0.22f)
+                                    else CinemaPlumVoid.copy(alpha = 0.56f)
                                 )
                                 .border(
-                                    width = if (speaking) 1.dp else 0.5.dp,
-                                    color = if (speaking) SignalEmerald else Color.White.copy(alpha = 0.18f),
-                                    shape = RoundedCornerShape(10.dp)
+                                    width = if (speaking) 1.dp else 0.7.dp,
+                                    color = if (speaking) CinemaPresenceGreen else Color.White.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(50)
                                 )
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
@@ -257,33 +263,34 @@ fun FullscreenPlayerOverlay(
                             Text(
                                 text = participant.name,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (speaking) Color.White else Color.White.copy(alpha = 0.85f),
+                                color = if (speaking) CinemaTextPrimary else CinemaTextPrimary.copy(alpha = 0.85f),
                                 fontWeight = if (speaking) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
                 }
 
-                // Center: Large Play / Pause button (shown when user has pause permission)
+                // Center: Large Coral->Amber Play / Pause button (shown when user has pause permission)
                 if (canPauseVideo) {
-                    IconButton(
-                        onClick = {
-                            touchControls()
-                            onTogglePlayPause()
-                        },
+                    Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(76.dp)
+                            .size(82.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(1.5.dp, AcousticCyan.copy(alpha = 0.75f), CircleShape)
-                            .testTag("fullscreen_center_play_pause_button")
+                            .background(CinemaCoralAmberBrush)
+                            .border(2.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                            .clickable {
+                                touchControls()
+                                onTogglePlayPause()
+                            }
+                            .testTag("fullscreen_center_play_pause_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (isPlaying) "Pausar vídeo" else "Reproduzir vídeo",
-                            tint = Color.White,
-                            modifier = Modifier.size(40.dp)
+                            tint = CinemaInkOnAccent,
+                            modifier = Modifier.size(44.dp)
                         )
                     }
                 }
@@ -317,12 +324,12 @@ fun FullscreenPlayerOverlay(
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(
-                                if (showChatInput) AcousticCyan.copy(alpha = 0.28f)
-                                else Color.Black.copy(alpha = 0.56f)
+                                if (showChatInput) CinemaCoral.copy(alpha = 0.28f)
+                                else CinemaPlumVoid.copy(alpha = 0.68f)
                             )
                             .border(
                                 1.dp,
-                                if (showChatInput) AcousticCyan else Color.White.copy(alpha = 0.30f),
+                                if (showChatInput) CinemaCoral else Color.White.copy(alpha = 0.28f),
                                 CircleShape
                             )
                             .testTag("fullscreen_chat_toggle_button")
@@ -330,7 +337,7 @@ fun FullscreenPlayerOverlay(
                         Icon(
                             imageVector = if (showChatInput) Icons.Filled.Close else Icons.Filled.ChatBubbleOutline,
                             contentDescription = if (showChatInput) "Fechar chat" else "Abrir chat na tela cheia",
-                            tint = if (showChatInput) AcousticCyan else Color.White,
+                            tint = if (showChatInput) CinemaCoral else CinemaTextPrimary,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -343,14 +350,14 @@ fun FullscreenPlayerOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.56f))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .background(CinemaPlumVoid.copy(alpha = 0.68f))
+                            .border(1.dp, CinemaAmber.copy(alpha = 0.45f), CircleShape)
                             .testTag("fullscreen_aspect_ratio_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.AspectRatio,
                             contentDescription = "Alternar proporção (${videoResizeMode.label})",
-                            tint = Color.White,
+                            tint = CinemaAmber,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -363,14 +370,14 @@ fun FullscreenPlayerOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.56f))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .background(CinemaPlumVoid.copy(alpha = 0.68f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                             .testTag("exit_fullscreen_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.FullscreenExit,
                             contentDescription = "Sair da Tela Cheia",
-                            tint = Color.White,
+                            tint = CinemaTextPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }

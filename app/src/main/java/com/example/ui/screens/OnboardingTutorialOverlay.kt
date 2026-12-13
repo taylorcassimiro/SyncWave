@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -47,12 +45,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaBorderSubtle
+import com.example.ui.theme.CinemaBorderWarm
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaPlumSurface
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaSyncCyan
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
 import kotlinx.coroutines.launch
 
 private data class TutorialCardData(
@@ -66,31 +70,31 @@ private data class TutorialCardData(
 private val TUTORIAL_CARDS = listOf(
     TutorialCardData(
         stepLabel = "1 de 4",
-        title = "Crie ou Entre em Salas",
-        description = "Crie uma sala pública ou privada como anfitrião, encontre salas abertas na pesquisa ou entre com o código de 6 dígitos e link de convite.",
+        title = "Abram a sala de vocês",
+        description = "Crie uma sala pública ou reservada como anfitrião, encontre sessões abertas ou entre com o código de 6 dígitos e o link de convite.",
         icon = Icons.Filled.Groups,
-        accent = AcousticCyan
+        accent = CinemaCoral
     ),
     TutorialCardData(
         stepLabel = "2 de 4",
-        title = "Envie Vídeos da Aba Web",
-        description = "Navegue normalmente na aba Web. Quando um vídeo for detectado na página, toque no botão flutuante de envio para assistir em sincronia no Player.",
+        title = "Traga vídeos da aba Web",
+        description = "Navegue normalmente na aba Web. Assim que um vídeo for encontrado, toque para enviar e assistir na mesma hora com todo mundo.",
         icon = Icons.Filled.Language,
-        accent = SignalEmerald
+        accent = CinemaSyncCyan
     ),
     TutorialCardData(
         stepLabel = "3 de 4",
-        title = "Avatares com Voz e Chat ao Vivo",
-        description = "Segure o botão de microfone para falar com seus amigos — seu avatar animado reage em tempo real enquanto o Chat da Sessão guarda as mensagens.",
+        title = "Voz ao vivo e conversa da sessão",
+        description = "Segure o microfone para comentar a cena em tempo real — seu avatar reage enquanto você fala e as mensagens ficam guardadas na sessão.",
         icon = Icons.Filled.Mic,
-        accent = Color(0xFFB388FF)
+        accent = CinemaAmber
     ),
     TutorialCardData(
         stepLabel = "4 de 4",
-        title = "Permissões e Chat Privado",
-        description = "Na aba Sala, defina quem pode pausar, adicionar vídeos, falar ou digitar. Na aba Privado, converse e envie fotos 1-a-1 com qualquer participante.",
+        title = "Só vocês dois e controle da sala",
+        description = "Na aba Sala, escolha quem pode fazer o quê. Na aba Privado, converse e compartilhe fotos só entre vocês dois.",
         icon = Icons.Filled.Shield,
-        accent = Color(0xFFFFB300)
+        accent = CinemaViolet
     )
 )
 
@@ -117,12 +121,12 @@ fun OnboardingTutorialOverlay(
             contentAlignment = Alignment.Center
         ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = CinemaPlumSurface),
+                shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(26.dp))
+                    .border(1.dp, CinemaBorderWarm, RoundedCornerShape(28.dp))
                     .testTag("onboarding_tutorial_dialog")
             ) {
                 Column(
@@ -138,9 +142,9 @@ fun OnboardingTutorialOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Bem-vindo ao SyncWave",
+                            text = "Boas-vindas ao SyncWave",
                             style = MaterialTheme.typography.labelLarge,
-                            color = AcousticCyan,
+                            color = CinemaAmber,
                             fontWeight = FontWeight.Bold
                         )
                         TextButton(
@@ -149,7 +153,7 @@ fun OnboardingTutorialOverlay(
                         ) {
                             Text(
                                 text = "Pular",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = CinemaTextSecondary
                             )
                         }
                     }
@@ -162,26 +166,26 @@ fun OnboardingTutorialOverlay(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            card.accent.copy(alpha = 0.14f),
-                                            ObsidianSurfaceVariant
+                                            card.accent.copy(alpha = 0.17f),
+                                            CinemaPlumSurfaceRaised
                                         )
                                     )
                                 )
-                                .border(1.dp, card.accent.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                                .padding(horizontal = 20.dp, vertical = 24.dp),
+                                .border(1.dp, card.accent.copy(alpha = 0.36f), RoundedCornerShape(22.dp))
+                                .padding(horizontal = 20.dp, vertical = 26.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(70.dp)
+                                    .size(72.dp)
                                     .clip(CircleShape)
                                     .background(card.accent.copy(alpha = 0.18f))
-                                    .border(1.5.dp, card.accent.copy(alpha = 0.7f), CircleShape),
+                                    .border(1.5.dp, card.accent.copy(alpha = 0.72f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -195,8 +199,9 @@ fun OnboardingTutorialOverlay(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(ObsidianBackground.copy(alpha = 0.7f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .background(CinemaPlumVoid.copy(alpha = 0.72f))
+                                    .border(1.dp, card.accent.copy(alpha = 0.32f), RoundedCornerShape(50))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = card.stepLabel,
@@ -208,16 +213,15 @@ fun OnboardingTutorialOverlay(
 
                             Text(
                                 text = card.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = CinemaTextPrimary,
                                 textAlign = TextAlign.Center
                             )
 
                             Text(
                                 text = card.description,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = CinemaTextSecondary,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -235,7 +239,7 @@ fun OnboardingTutorialOverlay(
                                 label = "tutorial_dot_w_$index"
                             )
                             val color by animateColorAsState(
-                                targetValue = if (selected) card.accent else ObsidianOutline,
+                                targetValue = if (selected) card.accent else CinemaBorderSubtle,
                                 label = "tutorial_dot_c_$index"
                             )
                             Box(
@@ -263,13 +267,14 @@ fun OnboardingTutorialOverlay(
                                 },
                                 modifier = Modifier.testTag("onboarding_prev_button")
                             ) {
-                                Text("Anterior", color = Color.White)
+                                Text("Anterior", color = CinemaTextPrimary)
                             }
                         } else {
                             Spacer(modifier = Modifier.width(64.dp))
                         }
 
-                        Button(
+                        CinemaPrimaryGradientButton(
+                            text = if (isLastPage) "Começar" else "Próximo",
                             onClick = {
                                 if (isLastPage) {
                                     onFinish()
@@ -279,21 +284,12 @@ fun OnboardingTutorialOverlay(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AcousticCyan,
-                                contentColor = ObsidianBackground
-                            ),
+                            height = 48.dp,
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
-                                .height(48.dp)
+                                .widthIn(min = 136.dp)
                                 .testTag("onboarding_next_button")
-                        ) {
-                            Text(
-                                text = if (isLastPage) "Começar" else "Próximo",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        )
                     }
                 }
             }

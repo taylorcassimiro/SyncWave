@@ -12,7 +12,7 @@ object AppNetworkConfig {
     const val GOOGLE_WEB_CLIENT_ID = "608769337141-hu0bceukd8ihnidmm51ubchpgsoa1ffd.apps.googleusercontent.com"
     const val DEEP_LINK_SCHEME = "syncwave"
     const val DEEP_LINK_HOST = "entrar"
-    const val DEEP_LINK_HTTPS_HOST = "syncwave.app"
+    const val DEEP_LINK_HTTPS_HOST = "syncwave-app-5d072.web.app"
 
     private val STUN_SERVERS = listOf(
         "stun:stun.l.google.com:19302",

@@ -36,16 +36,11 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,12 +66,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.NeonAvatarPalette
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.components.CinemaSecondaryButton
+import com.example.ui.components.CinemaSurfaceCard
+import com.example.ui.components.CinemaSurfaceLevel
+import com.example.ui.components.cinemaTextFieldColors
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaAmberContainer
+import com.example.ui.theme.CinemaAmberSoft
+import com.example.ui.theme.CinemaBorderSubtle
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaCoralAmberBrush
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaPlumSurface
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
 
 @Composable
 fun AuthScreen(
@@ -101,56 +108,58 @@ fun AuthScreen(
     val selectedColor = remember(selectedColorHex) { parseAvatarColor(selectedColorHex) }
     val scrollState = rememberScrollState()
 
-    Box(
+    CinemaAmbientBackdrop(
         modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        ObsidianSurface,
-                        ObsidianBackground,
-                        ObsidianBackground
-                    )
-                )
-            )
             .padding(contentPadding)
             .imePadding(),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.TopCenter,
+        warmGlowAlpha = 0.22f,
+        coolGlowAlpha = 0.14f
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 22.dp, vertical = 18.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Brand Header
-            Spacer(modifier = Modifier.height(4.dp))
-            Image(
-                painter = painterResource(id = R.drawable.img_syncwave_icon_1796928123898),
-                contentDescription = "Logo SyncWave",
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Cinema Brand Emblem with warm coral-amber rim
+            Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.5.dp, selectedColor.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
-            )
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(CinemaCoralAmberBrush)
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_syncwave_icon_1796928123898),
+                    contentDescription = "Logo SyncWave",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(20.dp))
+                )
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "SyncWave",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.displayLarge,
+                    color = CinemaTextPrimary
                 )
                 Text(
-                    text = "Assista vídeos, filmes e músicas em sincronia com amigos",
+                    text = "Cinema à distância: o mesmo play, na mesma hora, com quem você ama",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    color = CinemaTextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
 
@@ -158,15 +167,15 @@ fun AuthScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SignalEmerald.copy(alpha = 0.14f))
-                        .border(1.dp, SignalEmerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaAmberContainer.copy(alpha = 0.92f))
+                        .border(1.dp, CinemaAmber.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = "Convite recebido! Entre na sua conta para acessar automaticamente a sala #$pendingRoomCode.",
+                        text = "Convite recebido para a sala #$pendingRoomCode — entre na sua conta para abrir direto.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SignalEmerald,
+                        color = CinemaAmberSoft,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -177,14 +186,14 @@ fun AuthScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CinemaPlumSurface)
+                    .border(1.dp, CinemaBorderSubtle, RoundedCornerShape(18.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AuthModeTabButton(
-                    label = "Criar Conta",
+                    label = "Criar conta",
                     selected = isSignUpMode,
                     onClick = { isSignUpMode = true },
                     modifier = Modifier
@@ -201,16 +210,13 @@ fun AuthScreen(
                 )
             }
 
-            // Main Form Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceVariant),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
+            // Main Layered Plum Form Card
+            CinemaSurfaceCard(
+                level = CinemaSurfaceLevel.Raised,
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(20.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (isSignUpMode) {
@@ -236,25 +242,24 @@ fun AuthScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Seu perfil único",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "Seu lugar na sala",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = CinemaTextPrimary
                                 )
                                 Text(
-                                    text = "Escolha seu nome e a cor neon do seu avatar.",
+                                    text = "Escolha como quer aparecer e a cor do seu avatar.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = CinemaTextSecondary
                                 )
                             }
                         }
 
                         OutlinedTextField(
                             value = username,
-                            onValueChange = { username = it.take(24) },
+                            onValueChange = { username = it.take(30) },
                             singleLine = true,
                             label = { Text("Nome de usuário") },
-                            placeholder = { Text("Como seus amigos vão te ver") },
+                            placeholder = { Text("Como quem está na sala vai te ver") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.Person,
@@ -263,11 +268,8 @@ fun AuthScreen(
                                 )
                             },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = selectedColor,
-                                unfocusedBorderColor = ObsidianOutline
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            colors = cinemaTextFieldColors(focusColor = selectedColor),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_username_input")
@@ -276,8 +278,8 @@ fun AuthScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Cor do avatar",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CinemaTextSecondary
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -300,7 +302,7 @@ fun AuthScreen(
                                                 .background(swatchColor)
                                                 .border(
                                                     width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) Color.White else Color.Black.copy(alpha = 0.4f),
+                                                    color = if (isSelected) CinemaTextPrimary else Color.Black.copy(alpha = 0.4f),
                                                     shape = CircleShape
                                                 ),
                                             contentAlignment = Alignment.Center
@@ -309,7 +311,7 @@ fun AuthScreen(
                                                 Icon(
                                                     imageVector = Icons.Filled.Check,
                                                     contentDescription = "Cor selecionada",
-                                                    tint = ObsidianBackground,
+                                                    tint = CinemaPlumVoid,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -322,25 +324,22 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it.take(80) },
+                        onValueChange = { email = it.take(254) },
                         singleLine = true,
                         label = { Text("E-mail") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Email,
                                 contentDescription = "E-mail",
-                                tint = AcousticCyan
+                                tint = CinemaAmber
                             )
                         },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
                             imeAction = ImeAction.Next
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AcousticCyan,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auth_email_input")
@@ -355,7 +354,7 @@ fun AuthScreen(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = "Senha",
-                                tint = AcousticCyan
+                                tint = CinemaViolet
                             )
                         },
                         trailingIcon = {
@@ -365,7 +364,8 @@ fun AuthScreen(
                             ) {
                                 Icon(
                                     imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha"
+                                    contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
+                                    tint = CinemaTextSecondary
                                 )
                             }
                         },
@@ -378,11 +378,8 @@ fun AuthScreen(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AcousticCyan,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auth_password_input")
@@ -392,11 +389,12 @@ fun AuthScreen(
                         Text(
                             text = errorMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = CinemaDanger
                         )
                     }
 
-                    Button(
+                    CinemaPrimaryGradientButton(
+                        text = if (isSignUpMode) "Criar conta" else "Entrar",
                         onClick = {
                             if (isSignUpMode) {
                                 onSignUp(username, selectedColorHex, email, password)
@@ -405,30 +403,11 @@ fun AuthScreen(
                             }
                         },
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AcousticCyan,
-                            contentColor = ObsidianBackground
-                        ),
+                        isLoading = isLoading,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
                             .testTag("auth_submit_button")
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                color = ObsidianBackground,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            Text(
-                                text = if (isSignUpMode) "Criar Conta" else "Entrar",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -437,29 +416,29 @@ fun AuthScreen(
                     ) {
                         HorizontalDivider(
                             modifier = Modifier.weight(1f),
-                            color = ObsidianOutline.copy(alpha = 0.6f)
+                            color = CinemaBorderSubtle.copy(alpha = 0.7f)
                         )
                         Text(
                             text = "ou",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = CinemaTextSecondary
                         )
                         HorizontalDivider(
                             modifier = Modifier.weight(1f),
-                            color = ObsidianOutline.copy(alpha = 0.6f)
+                            color = CinemaBorderSubtle.copy(alpha = 0.7f)
                         )
                     }
 
-                    // Entrar com Google button (always available on both Criar Conta & Entrar)
+                    // Entrar com Google
                     Button(
                         onClick = onGoogleSignIn,
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF1F1F1F),
-                            disabledContainerColor = Color.White.copy(alpha = 0.5f),
-                            disabledContentColor = Color(0xFF1F1F1F).copy(alpha = 0.5f)
+                            containerColor = Color(0xFFFFFBF7),
+                            contentColor = Color(0xFF1F1724),
+                            disabledContainerColor = Color(0xFFFFFBF7).copy(alpha = 0.5f),
+                            disabledContentColor = Color(0xFF1F1724).copy(alpha = 0.5f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -476,28 +455,17 @@ fun AuthScreen(
                     }
 
                     if (isSignUpMode) {
-                        OutlinedButton(
+                        CinemaSecondaryButton(
+                            text = "Entrar sem senha",
                             onClick = { onQuickGuestSignIn(username, selectedColorHex) },
                             enabled = !isLoading && username.trim().length >= 2,
-                            shape = RoundedCornerShape(14.dp),
+                            leadingIcon = Icons.Filled.Bolt,
+                            iconTint = CinemaAmber,
+                            borderColor = CinemaBorderSubtle,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
                                 .testTag("auth_quick_guest_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Bolt,
-                                contentDescription = null,
-                                tint = SignalEmerald,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Entrar rapidamente sem senha",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
-                            )
-                        }
+                        )
                     }
                 }
             }
@@ -571,15 +539,18 @@ private fun AuthModeTabButton(
     Box(
         modifier = modifier
             .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) AcousticCyan else Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (selected) Modifier.background(CinemaCoralAmberBrush)
+                else Modifier.background(Color.Transparent)
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) ObsidianBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) CinemaInkOnAccent else CinemaTextSecondary,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
@@ -588,5 +559,5 @@ private fun AuthModeTabButton(
 fun parseAvatarColor(hex: String): Color {
     return runCatching {
         Color(android.graphics.Color.parseColor(hex))
-    }.getOrDefault(AcousticCyan)
+    }.getOrDefault(CinemaCoral)
 }

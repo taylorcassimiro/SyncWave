@@ -69,6 +69,8 @@ class SyncWaveAuthManager(private val context: Context) {
         const val KEY_PHOTO_BASE64 = "auth_photo_base64"
         const val KEY_EMAIL = "auth_email"
         const val KEY_IS_ANONYMOUS = "auth_is_anonymous"
+        const val MAX_USERNAME_LENGTH = 30
+        const val MAX_EMAIL_LENGTH = 254
     }
 
     private val prefs by lazy {
@@ -96,8 +98,8 @@ class SyncWaveAuthManager(private val context: Context) {
 
             val fallbackName = cached?.takeIf { it.uid == fbUser.uid }?.username
                 ?.takeIf { it.isNotBlank() }
-                ?: fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
-                ?: fbUser.email?.substringBefore("@")?.take(24)?.takeIf { it.isNotBlank() }
+                ?: fbUser.displayName?.trim()?.take(MAX_USERNAME_LENGTH)?.takeIf { it.isNotBlank() }
+                ?: fbUser.email?.substringBefore("@")?.take(MAX_USERNAME_LENGTH)?.takeIf { it.isNotBlank() }
                 ?: "Usuário"
 
             val resolved = if (remote != null && remote.username.isNotBlank()) {
@@ -139,7 +141,7 @@ class SyncWaveAuthManager(private val context: Context) {
         email: String,
         password: String
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
-        val cleanName = username.trim()
+        val cleanName = username.trim().take(MAX_USERNAME_LENGTH)
         val cleanEmail = email.trim().lowercase(Locale.US)
         val cleanColor = avatarColor.takeIf { it in NeonAvatarPalette.colors }
             ?: NeonAvatarPalette.DEFAULT_COLOR
@@ -149,7 +151,7 @@ class SyncWaveAuthManager(private val context: Context) {
                 IllegalArgumentException("Escolha um nome de usuário com pelo menos 2 caracteres.")
             )
         }
-        if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+        if (cleanEmail.length > MAX_EMAIL_LENGTH || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Informe um endereço de e-mail válido.")
             )
@@ -202,7 +204,7 @@ class SyncWaveAuthManager(private val context: Context) {
         password: String
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim().lowercase(Locale.US)
-        if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+        if (cleanEmail.length > MAX_EMAIL_LENGTH || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
             return@withContext Result.failure(
                 IllegalArgumentException("Informe um endereço de e-mail válido.")
             )
@@ -230,8 +232,8 @@ class SyncWaveAuthManager(private val context: Context) {
             val profile = if (remote != null && remote.username.isNotBlank()) {
                 remote.copy(email = cleanEmail, isAnonymous = false)
             } else {
-                val fallbackName = fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
-                    ?: cleanEmail.substringBefore("@").take(24).ifBlank { "Usuário" }
+                val fallbackName = fbUser.displayName?.trim()?.take(MAX_USERNAME_LENGTH)?.takeIf { it.isNotBlank() }
+                    ?: cleanEmail.substringBefore("@").take(MAX_USERNAME_LENGTH).ifBlank { "Usuário" }
                 UserProfile(
                     uid = fbUser.uid,
                     username = fallbackName,
@@ -317,11 +319,11 @@ class SyncWaveAuthManager(private val context: Context) {
                         ?.trim()
                         ?.takeIf { it.isNotBlank() }
                         ?: fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
-                        ?: fbUser.email?.substringBefore("@")?.take(24)?.takeIf { it.isNotBlank() }
+                        ?: fbUser.email?.substringBefore("@")?.take(MAX_USERNAME_LENGTH)?.takeIf { it.isNotBlank() }
                         ?: "Usuário"
                     val initialProfile = UserProfile(
                         uid = fbUser.uid,
-                        username = googleDisplayName.take(24),
+                        username = googleDisplayName.take(MAX_USERNAME_LENGTH),
                         avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
                         bio = "",
                         photoBase64 = "",
@@ -342,7 +344,7 @@ class SyncWaveAuthManager(private val context: Context) {
         username: String,
         avatarColor: String
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
-        val cleanName = username.trim()
+        val cleanName = username.trim().take(MAX_USERNAME_LENGTH)
         val cleanColor = avatarColor.takeIf { it in NeonAvatarPalette.colors }
             ?: NeonAvatarPalette.DEFAULT_COLOR
 
@@ -388,7 +390,7 @@ class SyncWaveAuthManager(private val context: Context) {
         newAvatarColor: String,
         newPhotoBase64: String
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
-        val cleanName = newUsername.trim().take(24)
+        val cleanName = newUsername.trim().take(MAX_USERNAME_LENGTH)
         if (cleanName.length < 2) {
             return@withContext Result.failure(
                 IllegalArgumentException("O nome de usuário deve ter pelo menos 2 caracteres.")

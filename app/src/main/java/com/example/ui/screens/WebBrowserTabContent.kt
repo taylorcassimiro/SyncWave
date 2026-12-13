@@ -39,16 +39,12 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,12 +65,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.DetectedWebStream
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.components.cinemaTextFieldColors
+import com.example.ui.theme.CinemaBorderMuted
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaPlumSurface
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaSyncCyan
+import com.example.ui.theme.CinemaSyncCyanContainer
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
+import com.example.ui.theme.CinemaVioletContainer
+import com.example.ui.theme.CinemaVioletSoft
 import java.util.Locale
 
 private val DIRECT_MEDIA_EXTENSIONS = listOf(
@@ -134,12 +137,12 @@ fun WebBrowserTabContent(
     Column(
         modifier = modifier.fillMaxSize()
     ) {
-        // Host private browsing protection pill
+        // Host private browsing protection pill in Supporting Violet
         if (isHost) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SignalEmerald.copy(alpha = 0.12f))
+                    .background(CinemaVioletContainer.copy(alpha = 0.85f))
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -147,13 +150,13 @@ fun WebBrowserTabContent(
                 Icon(
                     imageVector = Icons.Filled.Shield,
                     contentDescription = "Navegação privada",
-                    tint = SignalEmerald,
+                    tint = CinemaViolet,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Navegador da sala • Apenas o vídeo enviado aparece para todos",
+                    text = "Sua navegação é privada • Só o vídeo que você enviar vai para a sala",
                     style = MaterialTheme.typography.labelSmall,
-                    color = SignalEmerald,
+                    color = CinemaVioletSoft,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -164,7 +167,7 @@ fun WebBrowserTabContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ObsidianSurface)
+                .background(CinemaPlumSurface)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -175,7 +178,8 @@ fun WebBrowserTabContent(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Voltar página"
+                    contentDescription = "Voltar página",
+                    tint = CinemaTextPrimary
                 )
             }
             IconButton(
@@ -184,7 +188,8 @@ fun WebBrowserTabContent(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "Avançar página"
+                    contentDescription = "Avançar página",
+                    tint = CinemaTextPrimary
                 )
             }
 
@@ -192,17 +197,14 @@ fun WebBrowserTabContent(
                 value = addressBarText,
                 onValueChange = { addressBarText = it },
                 singleLine = true,
-                placeholder = { Text("URL do site ou mídia...") },
+                placeholder = { Text("Endereço do site ou mídia...") },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go
                 ),
                 keyboardActions = KeyboardActions(onGo = { navigateToInput() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AcousticCyan,
-                    unfocusedBorderColor = ObsidianOutline
-                ),
-                shape = RoundedCornerShape(12.dp),
+                colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                shape = RoundedCornerShape(14.dp),
                 textStyle = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .weight(1f)
@@ -218,7 +220,7 @@ fun WebBrowserTabContent(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Ir para URL",
-                    tint = AcousticCyan
+                    tint = CinemaCoral
                 )
             }
 
@@ -228,7 +230,8 @@ fun WebBrowserTabContent(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Recarregar página"
+                    contentDescription = "Recarregar página",
+                    tint = CinemaTextSecondary
                 )
             }
         }
@@ -236,19 +239,21 @@ fun WebBrowserTabContent(
         if (pageProgress in 1..99) {
             LinearProgressIndicator(
                 progress = { pageProgress / 100f },
-                color = AcousticCyan,
-                trackColor = ObsidianSurface,
+                color = CinemaSyncCyan,
+                trackColor = CinemaPlumSurface,
                 modifier = Modifier.fillMaxWidth()
             )
+        } else {
+            HorizontalDivider(color = CinemaBorderMuted)
         }
 
-        // Detected Media Streams Banner (Auto-sniffed via shouldInterceptRequest)
+        // Detected Media Streams Banner (Cyan strictly for syncable media ready to sync)
         AnimatedVisibility(visible = detectedStreams.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ObsidianSurfaceVariant)
-                    .border(0.5.dp, AcousticCyan.copy(alpha = 0.45f))
+                    .background(CinemaPlumSurfaceRaised)
+                    .border(0.75.dp, CinemaSyncCyan.copy(alpha = 0.42f))
                     .padding(vertical = 8.dp)
             ) {
                 Row(
@@ -264,24 +269,29 @@ fun WebBrowserTabContent(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Cast,
-                            contentDescription = "Streams detectados",
-                            tint = AcousticCyan,
+                            contentDescription = "Vídeos prontos para sincronizar",
+                            tint = CinemaSyncCyan,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "${detectedStreams.size} stream(s) de mídia detectado(s)",
+                            text = if (detectedStreams.size == 1) {
+                                "1 vídeo pronto para sincronizar"
+                            } else {
+                                "${detectedStreams.size} vídeos prontos para sincronizar"
+                            },
                             style = MaterialTheme.typography.labelLarge,
-                            color = AcousticCyan
+                            color = CinemaSyncCyan
                         )
                     }
                     TextButton(onClick = onClearDetectedStreams) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Limpar lista",
+                            tint = CinemaTextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Limpar")
+                        Text("Limpar", color = CinemaTextSecondary)
                     }
                 }
 
@@ -290,73 +300,67 @@ fun WebBrowserTabContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(detectedStreams, key = { it.url }) { stream ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.border(
-                                1.dp,
-                                SignalEmerald.copy(alpha = 0.4f),
-                                RoundedCornerShape(14.dp)
-                            )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(CinemaPlumSurface)
+                                .border(
+                                    1.dp,
+                                    CinemaSyncCyan.copy(alpha = 0.42f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CinemaSyncCyanContainer)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(AcousticCyan.copy(alpha = 0.16f))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = stream.extension,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AcousticCyan,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Column(modifier = Modifier.width(145.dp)) {
-                                    Text(
-                                        text = stream.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = stream.url,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Button(
-                                    onClick = { onSendStreamToRoom(stream) },
-                                    enabled = canControlMedia,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = SignalEmerald,
-                                        contentColor = ObsidianBackground
-                                    ),
-                                    modifier = Modifier
-                                        .height(40.dp)
-                                        .testTag("send_detected_stream_button")
-                                ) {
-                                    Text("Enviar", fontWeight = FontWeight.Bold)
-                                }
+                                Text(
+                                    text = stream.extension,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinemaSyncCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
+
+                            Column(modifier = Modifier.width(142.dp)) {
+                                Text(
+                                    text = stream.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = CinemaTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stream.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinemaTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            CinemaPrimaryGradientButton(
+                                text = "Enviar",
+                                onClick = { onSendStreamToRoom(stream) },
+                                enabled = canControlMedia,
+                                height = 40.dp,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .width(88.dp)
+                                    .testTag("send_detected_stream_button")
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Embedded WebView with Media Stream Sniffer & Header/Cookie Capture
+        // Embedded WebView with Media Stream Sniffer & Header/Cookie Capture (100% preserved)
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {

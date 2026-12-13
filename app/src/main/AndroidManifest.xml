@@ -46,7 +46,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="syncwave.app"
+                    android:host="syncwave-app-5d072.web.app"
                     android:pathPrefix="/entrar" />
             </intent-filter>
         </activity>

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,8 +13,8 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -34,9 +35,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.auth.UserProfile
 import com.example.data.PublicRoomSummary
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.CinemaBorderMuted
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaCoralSoft
+import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaPlumBase
+import com.example.ui.theme.CinemaPlumSurface
+import com.example.ui.theme.CinemaTextMuted
 
 private enum class HomeTab {
     SALAS,
@@ -75,52 +80,55 @@ fun HomeShellScreen(
         val useNavigationRail = maxWidth >= 600.dp
 
         Scaffold(
-            containerColor = ObsidianBackground,
+            containerColor = CinemaPlumBase,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useNavigationRail) {
-                    NavigationBar(
-                        containerColor = ObsidianSurface,
-                        tonalElevation = 0.dp
-                    ) {
-                        NavigationBarItem(
-                            selected = activeHomeTab == HomeTab.SALAS,
-                            onClick = { activeHomeTab = HomeTab.SALAS },
-                            icon = {
-                                Icon(
-                                    imageVector = if (activeHomeTab == HomeTab.SALAS) Icons.Filled.Groups else Icons.Outlined.Groups,
-                                    contentDescription = "Salas"
-                                )
-                            },
-                            label = { Text("Salas") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ObsidianBackground,
-                                selectedTextColor = AcousticCyan,
-                                indicatorColor = AcousticCyan,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier.testTag("home_tab_salas")
-                        )
-                        NavigationBarItem(
-                            selected = activeHomeTab == HomeTab.PERFIL,
-                            onClick = { activeHomeTab = HomeTab.PERFIL },
-                            icon = {
-                                Icon(
-                                    imageVector = if (activeHomeTab == HomeTab.PERFIL) Icons.Filled.Person else Icons.Outlined.Person,
-                                    contentDescription = "Perfil"
-                                )
-                            },
-                            label = { Text("Perfil") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ObsidianBackground,
-                                selectedTextColor = AcousticCyan,
-                                indicatorColor = AcousticCyan,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier.testTag("home_tab_perfil")
-                        )
+                    Column {
+                        HorizontalDivider(color = CinemaBorderMuted, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = CinemaPlumSurface,
+                            tonalElevation = 0.dp
+                        ) {
+                            NavigationBarItem(
+                                selected = activeHomeTab == HomeTab.SALAS,
+                                onClick = { activeHomeTab = HomeTab.SALAS },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (activeHomeTab == HomeTab.SALAS) Icons.Filled.Groups else Icons.Outlined.Groups,
+                                        contentDescription = "Salas"
+                                    )
+                                },
+                                label = { Text("Salas") },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = CinemaInkOnAccent,
+                                    selectedTextColor = CinemaCoralSoft,
+                                    indicatorColor = CinemaCoral,
+                                    unselectedIconColor = CinemaTextMuted,
+                                    unselectedTextColor = CinemaTextMuted
+                                ),
+                                modifier = Modifier.testTag("home_tab_salas")
+                            )
+                            NavigationBarItem(
+                                selected = activeHomeTab == HomeTab.PERFIL,
+                                onClick = { activeHomeTab = HomeTab.PERFIL },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (activeHomeTab == HomeTab.PERFIL) Icons.Filled.Person else Icons.Outlined.Person,
+                                        contentDescription = "Perfil"
+                                    )
+                                },
+                                label = { Text("Perfil") },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = CinemaInkOnAccent,
+                                    selectedTextColor = CinemaCoralSoft,
+                                    indicatorColor = CinemaCoral,
+                                    unselectedIconColor = CinemaTextMuted,
+                                    unselectedTextColor = CinemaTextMuted
+                                ),
+                                modifier = Modifier.testTag("home_tab_perfil")
+                            )
+                        }
                     }
                 }
             }
@@ -132,7 +140,7 @@ fun HomeShellScreen(
             ) {
                 if (useNavigationRail) {
                     NavigationRail(
-                        containerColor = ObsidianSurface,
+                        containerColor = CinemaPlumSurface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         NavigationRailItem(
@@ -146,9 +154,11 @@ fun HomeShellScreen(
                             },
                             label = { Text("Salas") },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = ObsidianBackground,
-                                selectedTextColor = AcousticCyan,
-                                indicatorColor = AcousticCyan
+                                selectedIconColor = CinemaInkOnAccent,
+                                selectedTextColor = CinemaCoralSoft,
+                                indicatorColor = CinemaCoral,
+                                unselectedIconColor = CinemaTextMuted,
+                                unselectedTextColor = CinemaTextMuted
                             ),
                             modifier = Modifier.testTag("home_tab_salas")
                         )
@@ -163,9 +173,11 @@ fun HomeShellScreen(
                             },
                             label = { Text("Perfil") },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = ObsidianBackground,
-                                selectedTextColor = AcousticCyan,
-                                indicatorColor = AcousticCyan
+                                selectedIconColor = CinemaInkOnAccent,
+                                selectedTextColor = CinemaCoralSoft,
+                                indicatorColor = CinemaCoral,
+                                unselectedIconColor = CinemaTextMuted,
+                                unselectedTextColor = CinemaTextMuted
                             ),
                             modifier = Modifier.testTag("home_tab_perfil")
                         )

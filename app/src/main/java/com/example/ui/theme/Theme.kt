@@ -7,40 +7,42 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val SyncWaveDarkColorScheme = darkColorScheme(
-    primary = AcousticCyan,
-    onPrimary = AcousticCyanDark,
-    primaryContainer = AcousticCyanContainer,
-    onPrimaryContainer = AcousticCyanOnContainer,
-    secondary = SignalEmerald,
-    onSecondary = SignalEmeraldDark,
-    secondaryContainer = SignalEmeraldContainer,
-    onSecondaryContainer = SignalEmeraldOnContainer,
-    tertiary = ElectricViolet,
-    tertiaryContainer = ElectricVioletContainer,
-    background = ObsidianBackground,
-    onBackground = TextPrimary,
-    surface = ObsidianSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = ObsidianSurfaceVariant,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = ObsidianBackground,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceVariant,
-    surfaceContainerHigh = ObsidianSurfaceElevated,
-    outline = ObsidianOutline,
-    outlineVariant = ObsidianOutlineSubtle,
-    error = AlertCoral,
-    onError = ObsidianBackground,
-    errorContainer = AlertCoralContainer,
-    onErrorContainer = AlertCoralOnContainer
+private val SyncWaveCinemaColorScheme = darkColorScheme(
+    primary = CinemaCoral,
+    onPrimary = CinemaInkOnAccent,
+    primaryContainer = CinemaCoralContainer,
+    onPrimaryContainer = CinemaCoralOnContainer,
+    secondary = CinemaAmber,
+    onSecondary = CinemaInkOnAccent,
+    secondaryContainer = CinemaAmberContainer,
+    onSecondaryContainer = CinemaAmberSoft,
+    tertiary = CinemaViolet,
+    onTertiary = CinemaPlumVoid,
+    tertiaryContainer = CinemaVioletContainer,
+    onTertiaryContainer = CinemaVioletSoft,
+    background = CinemaPlumBase,
+    onBackground = CinemaTextPrimary,
+    surface = CinemaPlumSurface,
+    onSurface = CinemaTextPrimary,
+    surfaceVariant = CinemaPlumSurfaceRaised,
+    onSurfaceVariant = CinemaTextSecondary,
+    surfaceContainerLowest = CinemaPlumVoid,
+    surfaceContainerLow = CinemaPlumSurface,
+    surfaceContainer = CinemaPlumSurfaceRaised,
+    surfaceContainerHigh = CinemaPlumSurfaceHigh,
+    outline = CinemaBorderSubtle,
+    outlineVariant = CinemaBorderMuted,
+    error = CinemaDanger,
+    onError = CinemaTextPrimary,
+    errorContainer = CinemaDangerContainer,
+    onErrorContainer = CinemaDangerOnContainer
 )
 
 val SyncWaveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -49,7 +51,7 @@ fun SyncWaveTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = SyncWaveDarkColorScheme,
+        colorScheme = SyncWaveCinemaColorScheme,
         typography = SyncWaveTypography,
         shapes = SyncWaveShapes,
         content = content

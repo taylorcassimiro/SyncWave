@@ -34,14 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.p2p.AppNetworkConfig
 import com.example.service.SyncWavePlaybackService
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FullscreenPlayerOverlay
 import com.example.ui.screens.HomeShellScreen
 import com.example.ui.screens.OnboardingTutorialOverlay
 import com.example.ui.screens.RoomShellScreen
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaPlumBase
 import com.example.ui.theme.SyncWaveTheme
 import com.example.viewmodel.SyncWaveViewModel
 
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
         val isCustomScheme = data.scheme.equals("syncwave", ignoreCase = true) &&
             data.host.equals("entrar", ignoreCase = true)
         val isHttpsInvite = data.scheme.equals("https", ignoreCase = true) &&
-            data.host.equals("syncwave.app", ignoreCase = true) &&
+            data.host.equals(AppNetworkConfig.DEEP_LINK_HTTPS_HOST, ignoreCase = true) &&
             (data.path?.startsWith("/entrar", ignoreCase = true) == true)
 
         if (!isCustomScheme && !isHttpsInvite) return null
@@ -206,16 +207,16 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ObsidianBackground),
+                    .background(CinemaPlumBase),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = AcousticCyan)
+                CircularProgressIndicator(color = CinemaCoral)
             }
         }
 
         currentUser == null -> {
             Scaffold(
-                containerColor = ObsidianBackground,
+                containerColor = CinemaPlumBase,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 modifier = Modifier.fillMaxSize()
             ) { innerPadding ->

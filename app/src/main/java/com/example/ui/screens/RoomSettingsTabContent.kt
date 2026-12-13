@@ -2,10 +2,10 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -35,14 +34,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -67,15 +63,29 @@ import com.example.data.ParticipantRole
 import com.example.data.RoomParticipant
 import com.example.data.RoomPermissions
 import com.example.data.RoomState
+import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.CinemaPresenceChip
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.components.CinemaSecondaryButton
+import com.example.ui.components.CinemaSurfaceCard
+import com.example.ui.components.CinemaSurfaceLevel
 import com.example.ui.components.PulsingSpeakingDot
 import com.example.ui.components.UserAvatarCircle
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.AlertCoral
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaBorderMuted
+import com.example.ui.theme.CinemaBorderSubtle
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaPlumSurfaceHigh
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaPresenceGreen
+import com.example.ui.theme.CinemaTextMuted
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
+import com.example.ui.theme.JetBrainsMonoFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,314 +105,300 @@ fun RoomSettingsTabContent(
         selectedParticipantId?.let { id -> roomState.participants.firstOrNull { it.id == id } }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    CinemaAmbientBackdrop(
+        modifier = modifier.fillMaxSize(),
+        warmGlowAlpha = 0.14f,
+        coolGlowAlpha = 0.14f
     ) {
-        // Room Identity, 6-Digit Code & Share Link Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceVariant),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, AcousticCyan.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Room Identity, 6-Digit Amber Code & Share Invite Card
+            item {
+                CinemaSurfaceCard(
+                    level = CinemaSurfaceLevel.WarmHighlight,
+                    cornerRadius = 24.dp,
+                    borderColor = CinemaAmber.copy(alpha = 0.42f),
+                    contentPadding = PaddingValues(18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Text(
-                                text = roomState.displayRoomName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (roomState.isPublic) Icons.Filled.Public else Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = if (roomState.isPublic) SignalEmerald else AcousticCyan,
-                                    modifier = Modifier.size(14.dp)
+                                Text(
+                                    text = roomState.displayRoomName,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = CinemaTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (roomState.isPublic) Icons.Filled.Public else Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = if (roomState.isPublic) CinemaPresenceGreen else CinemaViolet,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (roomState.isPublic) "Sala Pública" else "Sala Privada",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (roomState.isPublic) CinemaPresenceGreen else CinemaViolet,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            val localRole = roomState.localParticipant?.role ?: if (roomState.isLocalUserHost) {
+                                ParticipantRole.HOST
+                            } else {
+                                ParticipantRole.GUEST
+                            }
+                            RoleBadgeChip(role = localRole)
+                        }
+
+                        // Amber Room Code Ticket Well
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(CinemaPlumVoid.copy(alpha = 0.72f))
+                                .border(1.dp, CinemaAmber.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "CÓDIGO DA SALA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinemaTextSecondary
                                 )
                                 Text(
-                                    text = if (roomState.isPublic) "Sala Pública" else "Sala Privada",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (roomState.isPublic) SignalEmerald else AcousticCyan
+                                    text = roomState.roomCode.chunked(3).joinToString(" "),
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily
+                                    ),
+                                    color = CinemaAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            CinemaSecondaryButton(
+                                text = "Copiar",
+                                onClick = onCopyCode,
+                                leadingIcon = Icons.Filled.ContentCopy,
+                                iconTint = CinemaAmber,
+                                borderColor = CinemaAmber.copy(alpha = 0.5f),
+                                height = 44.dp,
+                                modifier = Modifier.testTag("copy_room_code_button")
+                            )
+                        }
+
+                        CinemaPrimaryGradientButton(
+                            text = "Compartilhar convite da sala",
+                            onClick = onShareInvite,
+                            leadingIcon = Icons.Filled.Share,
+                            height = 52.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("share_invite_button")
+                        )
+                    }
+                }
+            }
+
+            // General Room Permissions Card ("Quem pode fazer o quê")
+            item {
+                val perms = roomState.permissions
+                val canEdit = roomState.canLocalUserModerate
+
+                CinemaSurfaceCard(
+                    level = CinemaSurfaceLevel.Base,
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = "Quem pode fazer o quê",
+                                tint = CinemaViolet,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Quem pode fazer o quê",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = CinemaTextPrimary
+                                )
+                                Text(
+                                    text = if (canEdit) {
+                                        "Ajuste o que todos os convidados podem fazer durante a sessão."
+                                    } else {
+                                        "Definido pelo anfitrião e administradores."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CinemaTextSecondary
                                 )
                             }
                         }
 
-                        val localRole = roomState.localParticipant?.role ?: if (roomState.isLocalUserHost) {
-                            ParticipantRole.HOST
-                        } else {
-                            ParticipantRole.GUEST
-                        }
-                        RoleBadgeChip(role = localRole)
-                    }
+                        HorizontalDivider(color = CinemaBorderMuted)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ObsidianBackground.copy(alpha = 0.72f))
-                            .border(1.dp, ObsidianOutline.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "CÓDIGO DA SALA",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = roomState.roomCode.chunked(3).joinToString(" "),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = AcousticCyan,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onCopyCode,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .height(44.dp)
-                                .testTag("copy_room_code_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ContentCopy,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copiar")
-                        }
-                    }
-
-                    Button(
-                        onClick = onShareInvite,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AcousticCyan,
-                            contentColor = ObsidianBackground
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("share_invite_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                        PermissionSwitchRow(
+                            icon = Icons.Filled.PauseCircleOutline,
+                            title = "Todos podem pausar o vídeo",
+                            subtitle = "Pausar, continuar e avançar o tempo",
+                            checked = perms.everyoneCanPause,
+                            enabled = canEdit,
+                            onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanPause = it)) },
+                            testTag = "perm_everyone_pause_switch"
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Compartilhar Link da Sala",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
+
+                        PermissionSwitchRow(
+                            icon = Icons.Filled.VideoLibrary,
+                            title = "Todos podem escolher vídeos",
+                            subtitle = "Carregar arquivos locais, links ou vídeos da web",
+                            checked = perms.everyoneCanAddMedia,
+                            enabled = canEdit,
+                            onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanAddMedia = it)) },
+                            testTag = "perm_everyone_media_switch"
+                        )
+
+                        PermissionSwitchRow(
+                            icon = Icons.Filled.ChatBubbleOutline,
+                            title = "Todos podem escrever na conversa",
+                            subtitle = "Enviar mensagens na conversa da sessão",
+                            checked = perms.everyoneCanChat,
+                            enabled = canEdit,
+                            onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanChat = it)) },
+                            testTag = "perm_everyone_chat_switch"
+                        )
+
+                        PermissionSwitchRow(
+                            icon = Icons.Filled.Mic,
+                            title = "Todos podem falar no microfone",
+                            subtitle = "Usar o botão Segurar para falar",
+                            checked = perms.everyoneCanSpeak,
+                            enabled = canEdit,
+                            onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanSpeak = it)) },
+                            testTag = "perm_everyone_speak_switch"
                         )
                     }
                 }
             }
-        }
 
-        // General Room Permissions Card (4 Granular Switches)
-        item {
-            val perms = roomState.permissions
-            val canEdit = roomState.canLocalUserModerate
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(18.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shield,
-                            contentDescription = "Permissões gerais da sala",
-                            tint = AcousticCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Permissões Gerais da Sala",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (canEdit) {
-                                    "Ajuste o que todos os convidados podem fazer na sala."
-                                } else {
-                                    "Definido pelo anfitrião e administradores."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.45f))
-
-                    PermissionSwitchRow(
-                        icon = Icons.Filled.PauseCircleOutline,
-                        title = "Todos podem pausar o vídeo",
-                        subtitle = "Pausar, continuar e avançar o tempo",
-                        checked = perms.everyoneCanPause,
-                        enabled = canEdit,
-                        onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanPause = it)) },
-                        testTag = "perm_everyone_pause_switch"
-                    )
-
-                    PermissionSwitchRow(
-                        icon = Icons.Filled.VideoLibrary,
-                        title = "Todos podem colocar vídeos/mídias",
-                        subtitle = "Carregar arquivos locais, links ou vídeos da web",
-                        checked = perms.everyoneCanAddMedia,
-                        enabled = canEdit,
-                        onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanAddMedia = it)) },
-                        testTag = "perm_everyone_media_switch"
-                    )
-
-                    PermissionSwitchRow(
-                        icon = Icons.Filled.ChatBubbleOutline,
-                        title = "Todos podem digitar no chat",
-                        subtitle = "Enviar mensagens na conversa da sala",
-                        checked = perms.everyoneCanChat,
-                        enabled = canEdit,
-                        onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanChat = it)) },
-                        testTag = "perm_everyone_chat_switch"
-                    )
-
-                    PermissionSwitchRow(
-                        icon = Icons.Filled.Mic,
-                        title = "Todos podem falar no áudio",
-                        subtitle = "Usar o botão Segurar para Falar",
-                        checked = perms.everyoneCanSpeak,
-                        enabled = canEdit,
-                        onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanSpeak = it)) },
-                        testTag = "perm_everyone_speak_switch"
-                    )
-                }
-            }
-        }
-
-        // Participants Header
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Participantes (${roomState.participants.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                if (roomState.canLocalUserModerate) {
-                    Text(
-                        text = "Toque em um participante para gerenciar permissões ou cargo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        // Participants List
-        items(roomState.participants, key = { it.id }) { participant ->
-            val canModerateTarget = roomState.canLocalUserModerateTarget(participant)
-            ParticipantRowCard(
-                participant = participant,
-                canModerateTarget = canModerateTarget,
-                onClick = {
-                    if (canModerateTarget) {
-                        selectedParticipantId = participant.id
-                    }
-                }
-            )
-        }
-
-        // Banned Users Section (Host & Admins when non-empty)
-        if (roomState.canLocalUserModerate && roomState.bannedUsers.isNotEmpty()) {
+            // Participants Header
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Banidos da Sala (${roomState.bannedUsers.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AlertCoral,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            items(roomState.bannedUsers, key = { it.id }) { banned ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, AlertCoral.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = banned.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            text = "Na sala agora",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = CinemaTextPrimary
                         )
-                        TextButton(
-                            onClick = { onUnbanParticipant(banned.id) },
-                            modifier = Modifier.testTag("unban_user_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Restore,
-                                contentDescription = null,
-                                tint = AcousticCyan,
-                                modifier = Modifier.size(16.dp)
+                        if (roomState.canLocalUserModerate) {
+                            Text(
+                                text = "Toque em alguém para ajustar permissões ou cargo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CinemaTextSecondary
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Desbanir", color = AcousticCyan)
+                        }
+                    }
+                    CinemaPresenceChip(
+                        text = if (roomState.participants.size == 1) "1 juntos agora" else "${roomState.participants.size} juntos agora"
+                    )
+                }
+            }
+
+            // Participants List
+            items(roomState.participants, key = { it.id }) { participant ->
+                val canModerateTarget = roomState.canLocalUserModerateTarget(participant)
+                ParticipantRowCard(
+                    participant = participant,
+                    canModerateTarget = canModerateTarget,
+                    onClick = {
+                        if (canModerateTarget) {
+                            selectedParticipantId = participant.id
+                        }
+                    }
+                )
+            }
+
+            // Banned Users Section (Host & Admins when non-empty)
+            if (roomState.canLocalUserModerate && roomState.bannedUsers.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Banidos da sala (${roomState.bannedUsers.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CinemaDanger,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(roomState.bannedUsers, key = { it.id }) { banned ->
+                    CinemaSurfaceCard(
+                        level = CinemaSurfaceLevel.Base,
+                        cornerRadius = 16.dp,
+                        borderColor = CinemaDanger.copy(alpha = 0.42f),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = banned.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CinemaTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onUnbanParticipant(banned.id) },
+                                modifier = Modifier.testTag("unban_user_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Restore,
+                                    contentDescription = null,
+                                    tint = CinemaAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Desbanir", color = CinemaAmber)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            Spacer(modifier = Modifier.height(84.dp))
+            item {
+                Spacer(modifier = Modifier.height(84.dp))
+            }
         }
     }
 
@@ -412,7 +408,7 @@ fun RoomSettingsTabContent(
         ModalBottomSheet(
             onDismissRequest = { selectedParticipantId = null },
             sheetState = sheetState,
-            containerColor = ObsidianSurfaceVariant
+            containerColor = CinemaPlumSurfaceRaised
         ) {
             ParticipantModerationSheetContent(
                 roomState = roomState,
@@ -457,20 +453,20 @@ private fun PermissionSwitchRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) SignalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (checked) CinemaCoral else CinemaTextMuted,
                 modifier = Modifier.size(20.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = CinemaTextPrimary,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = CinemaTextSecondary
                 )
             }
         }
@@ -480,8 +476,11 @@ private fun PermissionSwitchRow(
             onCheckedChange = onCheckedChange,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ObsidianBackground,
-                checkedTrackColor = SignalEmerald
+                checkedThumbColor = CinemaInkOnAccent,
+                checkedTrackColor = CinemaCoral,
+                uncheckedThumbColor = CinemaTextSecondary,
+                uncheckedTrackColor = CinemaPlumSurfaceHigh,
+                uncheckedBorderColor = CinemaBorderSubtle
             ),
             modifier = Modifier.testTag(testTag)
         )
@@ -494,32 +493,20 @@ private fun ParticipantRowCard(
     canModerateTarget: Boolean,
     onClick: () -> Unit
 ) {
-    val avatarColor = remember(participant.avatarColor) { parseAvatarColor(participant.avatarColor) }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = if (participant.isSpeaking) SignalEmerald else ObsidianOutline.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .then(
-                if (canModerateTarget) {
-                    Modifier
-                        .clickable(onClick = onClick)
-                        .testTag("participant_card_${participant.id}")
-                } else {
-                    Modifier
-                }
-            )
+    CinemaSurfaceCard(
+        level = if (participant.isSpeaking) CinemaSurfaceLevel.Raised else CinemaSurfaceLevel.Base,
+        cornerRadius = 18.dp,
+        borderColor = if (participant.isSpeaking) CinemaPresenceGreen.copy(alpha = 0.72f) else null,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        onClick = if (canModerateTarget) onClick else null,
+        modifier = if (canModerateTarget) {
+            Modifier.testTag("participant_card_${participant.id}")
+        } else {
+            Modifier
+        }
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -527,9 +514,9 @@ private fun ParticipantRowCard(
                 name = participant.name,
                 avatarColorHex = participant.avatarColor,
                 photoBase64 = participant.photoBase64,
-                size = 42.dp,
+                size = 44.dp,
                 borderWidth = if (participant.isSpeaking) 2.5.dp else 1.5.dp,
-                borderColorOverride = if (participant.isSpeaking) SignalEmerald else null
+                borderColorOverride = if (participant.isSpeaking) CinemaPresenceGreen else null
             )
 
             Column(
@@ -542,9 +529,8 @@ private fun ParticipantRowCard(
                 ) {
                     Text(
                         text = if (participant.isLocalUser) "${participant.name} (Você)" else participant.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CinemaTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -552,8 +538,8 @@ private fun ParticipantRowCard(
                         Icon(
                             imageVector = Icons.Filled.Star,
                             contentDescription = "Anfitrião",
-                            tint = AcousticCyan,
-                            modifier = Modifier.size(14.dp)
+                            tint = CinemaAmber,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -572,7 +558,7 @@ private fun ParticipantRowCard(
                             Text(
                                 text = "Falando",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SignalEmerald,
+                                color = CinemaPresenceGreen,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -584,7 +570,7 @@ private fun ParticipantRowCard(
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
                     contentDescription = "Gerenciar participante",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = CinemaTextSecondary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -595,15 +581,15 @@ private fun ParticipantRowCard(
 @Composable
 private fun RoleBadgeChip(role: ParticipantRole) {
     val accent = when (role) {
-        ParticipantRole.HOST -> SignalEmerald
-        ParticipantRole.ADMIN -> AcousticCyan
-        ParticipantRole.GUEST -> MaterialTheme.colorScheme.onSurfaceVariant
+        ParticipantRole.HOST -> CinemaAmber
+        ParticipantRole.ADMIN -> CinemaViolet
+        ParticipantRole.GUEST -> CinemaTextSecondary
     }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
@@ -623,7 +609,6 @@ private fun ParticipantModerationSheetContent(
     onToggleAdmin: (makeAdmin: Boolean) -> Unit,
     onBan: () -> Unit
 ) {
-    val avatarColor = remember(participant.avatarColor) { parseAvatarColor(participant.avatarColor) }
     val canSpeak = roomState.canParticipantSpeak(participant)
     val canChat = roomState.canParticipantChat(participant)
     val canAddMedia = roomState.canParticipantAddMedia(participant)
@@ -650,26 +635,25 @@ private fun ParticipantModerationSheetContent(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = participant.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleLarge,
+                    color = CinemaTextPrimary
                 )
                 RoleBadgeChip(role = participant.role)
             }
         }
 
-        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.5f))
+        HorizontalDivider(color = CinemaBorderMuted)
 
         Text(
             text = "Permissões individuais",
             style = MaterialTheme.typography.labelLarge,
-            color = AcousticCyan
+            color = CinemaAmber
         )
 
         PermissionSwitchRow(
             icon = Icons.Filled.Mic,
-            title = "Falar no áudio",
-            subtitle = "Permitir usar Segurar para Falar",
+            title = "Falar no microfone",
+            subtitle = "Permitir usar Segurar para falar",
             checked = canSpeak,
             enabled = true,
             onCheckedChange = { checked ->
@@ -680,7 +664,7 @@ private fun ParticipantModerationSheetContent(
 
         PermissionSwitchRow(
             icon = Icons.Filled.ChatBubbleOutline,
-            title = "Digitar no chat",
+            title = "Escrever na conversa",
             subtitle = "Permitir enviar mensagens na sala",
             checked = canChat,
             enabled = true,
@@ -692,7 +676,7 @@ private fun ParticipantModerationSheetContent(
 
         PermissionSwitchRow(
             icon = Icons.Filled.VideoLibrary,
-            title = "Colocar vídeos/mídias",
+            title = "Escolher vídeos",
             subtitle = "Permitir carregar vídeos e links",
             checked = canAddMedia,
             enabled = true,
@@ -704,7 +688,7 @@ private fun ParticipantModerationSheetContent(
 
         PermissionSwitchRow(
             icon = Icons.Filled.PauseCircleOutline,
-            title = "Pausar/controlar vídeo",
+            title = "Pausar e controlar vídeo",
             subtitle = "Permitir pausar, retomar e avançar",
             checked = canPause,
             enabled = true,
@@ -714,39 +698,29 @@ private fun ParticipantModerationSheetContent(
             testTag = "sheet_perm_pause"
         )
 
-        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.5f))
+        HorizontalDivider(color = CinemaBorderMuted)
 
         // Only Host can promote/demote Admin
         if (roomState.isLocalUserHost && participant.role != ParticipantRole.HOST) {
             val isCurrentlyAdmin = participant.role == ParticipantRole.ADMIN
-            OutlinedButton(
+            CinemaSecondaryButton(
+                text = if (isCurrentlyAdmin) "Remover Admin" else "Tornar Admin",
                 onClick = { onToggleAdmin(!isCurrentlyAdmin) },
-                shape = RoundedCornerShape(14.dp),
+                leadingIcon = Icons.Filled.AdminPanelSettings,
+                iconTint = CinemaViolet,
+                borderColor = CinemaViolet.copy(alpha = 0.55f),
+                height = 48.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
                     .testTag("sheet_toggle_admin_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AdminPanelSettings,
-                    contentDescription = null,
-                    tint = AcousticCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isCurrentlyAdmin) "Remover Admin" else "Tornar Admin",
-                    color = AcousticCyan,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            )
         }
 
         Button(
             onClick = onBan,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = AlertCoral,
+                containerColor = CinemaDanger,
                 contentColor = Color.White
             ),
             modifier = Modifier
@@ -761,7 +735,7 @@ private fun ParticipantModerationSheetContent(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Banir da Sala",
+                text = "Banir da sala",
                 fontWeight = FontWeight.Bold
             )
         }

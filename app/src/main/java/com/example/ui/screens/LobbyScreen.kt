@@ -26,23 +26,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LocalMovies
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -51,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -61,13 +56,29 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.UserProfile
 import com.example.data.PublicRoomSummary
+import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.CinemaPresenceChip
+import com.example.ui.components.CinemaPrimaryGradientButton
+import com.example.ui.components.CinemaSecondaryButton
+import com.example.ui.components.CinemaSurfaceCard
+import com.example.ui.components.CinemaSurfaceLevel
 import com.example.ui.components.UserAvatarCircle
-import com.example.ui.theme.AcousticCyan
-import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
-import com.example.ui.theme.SignalEmerald
+import com.example.ui.components.cinemaTextFieldColors
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaAmberContainer
+import com.example.ui.theme.CinemaAmberSoft
+import com.example.ui.theme.CinemaBorderSubtle
+import com.example.ui.theme.CinemaBorderWarm
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaPlumBase
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaPresenceGreen
+import com.example.ui.theme.CinemaTextMuted
+import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
+import com.example.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
 fun LobbyScreen(
@@ -108,13 +119,13 @@ fun LobbyScreen(
         }
     }
 
-    Box(
+    CinemaAmbientBackdrop(
         modifier = modifier
-            .fillMaxSize()
-            .background(ObsidianBackground)
             .padding(contentPadding)
             .imePadding(),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.TopCenter,
+        warmGlowAlpha = 0.20f,
+        coolGlowAlpha = 0.12f
     ) {
         Column(
             modifier = Modifier
@@ -124,7 +135,7 @@ fun LobbyScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Clean Lobby Top Bar with Brand + Tutorial (?) button + Profile Photo Chip
+            // Top Bar: Brand + Tutorial (?) + Profile Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -138,15 +149,14 @@ fun LobbyScreen(
                         painter = painterResource(id = R.drawable.img_syncwave_icon_1796928123898),
                         contentDescription = "Ícone SyncWave",
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, AcousticCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.2.dp, CinemaCoral.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     )
                     Text(
                         text = "SyncWave",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
+                        color = CinemaTextPrimary
                     )
                 }
 
@@ -162,16 +172,16 @@ fun LobbyScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = "Ver tutorial",
-                            tint = AcousticCyan
+                            contentDescription = "Ver guia rápido",
+                            tint = CinemaAmber
                         )
                     }
 
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(ObsidianSurface)
-                            .border(1.dp, userAvatarColor.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .background(CinemaPlumSurfaceRaised)
+                            .border(1.dp, userAvatarColor.copy(alpha = 0.5f), RoundedCornerShape(50))
                             .clickable(onClick = onOpenProfileTab)
                             .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
                             .testTag("lobby_profile_button"),
@@ -187,7 +197,7 @@ fun LobbyScreen(
                         Text(
                             text = currentUser.username,
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            color = CinemaTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 110.dp)
@@ -196,13 +206,13 @@ fun LobbyScreen(
                 }
             }
 
-            // Compact Atmospheric Hero Banner
+            // Atmospheric Cinema Hero Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(144.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
+                    .height(158.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, CinemaBorderWarm, RoundedCornerShape(24.dp))
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_syncwave_hero_1796928124675),
@@ -216,8 +226,9 @@ fun LobbyScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.20f),
-                                    ObsidianBackground.copy(alpha = 0.90f)
+                                    CinemaCoral.copy(alpha = 0.14f),
+                                    CinemaPlumBase.copy(alpha = 0.72f),
+                                    CinemaPlumVoid.copy(alpha = 0.94f)
                                 )
                             )
                         )
@@ -227,63 +238,75 @@ fun LobbyScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.Bottom
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Assista em sincronia com seus amigos",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Vídeos locais, filmes, músicas e links da web com áudio nítido e chat ao vivo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(CinemaAmberContainer.copy(alpha = 0.85f))
+                            .border(1.dp, CinemaAmber.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "CINEMA À DISTÂNCIA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CinemaAmberSoft,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Hoje é noite de assistir junto",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = CinemaTextPrimary
+                        )
+                        Text(
+                            text = "Escolham o filme, apertem o play na mesma hora e conversem sem sair da sala.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CinemaTextSecondary
+                        )
+                    }
                 }
             }
 
-            // Create Room Card (Host)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceVariant),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, AcousticCyan.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+            // Primary Action Card: Abrir nossa sala
+            CinemaSurfaceCard(
+                level = CinemaSurfaceLevel.WarmHighlight,
+                cornerRadius = 24.dp,
+                borderColor = CinemaCoral.copy(alpha = 0.42f),
+                contentPadding = PaddingValues(18.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(AcousticCyan.copy(alpha = 0.16f)),
+                                .background(CinemaCoral.copy(alpha = 0.18f))
+                                .border(1.dp, CinemaCoral.copy(alpha = 0.45f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.AddCircleOutline,
-                                contentDescription = "Criar Sala",
-                                tint = AcousticCyan
+                                imageVector = Icons.Filled.LocalMovies,
+                                contentDescription = "Abrir nossa sala",
+                                tint = CinemaCoral,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Column {
                             Text(
-                                text = "Criar Sala como Anfitrião",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                text = "Abrir nossa sala",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = CinemaTextPrimary
                             )
                             Text(
-                                text = "Escolha um nome e defina se a sala será pública ou privada.",
+                                text = "Dê um nome à sessão e escolha se ela fica aberta ou reservada.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = CinemaTextSecondary
                             )
                         }
                     }
@@ -293,24 +316,21 @@ fun LobbyScreen(
                         onValueChange = { onRoomNameChange(it.take(36)) },
                         singleLine = true,
                         label = { Text("Nome da sala") },
-                        placeholder = { Text("Ex: Cinema de sexta") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AcousticCyan,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Ex: Sessão de sexta à noite") },
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("create_room_name_input")
                     )
 
-                    // Sala Pública vs Sala Privada Segmented Toggle
+                    // Sala Pública (Presence Green) vs Sala Privada (Supporting Violet)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ObsidianBackground)
-                            .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CinemaPlumVoid.copy(alpha = 0.65f))
+                            .border(1.dp, CinemaBorderSubtle, RoundedCornerShape(16.dp))
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -318,7 +338,7 @@ fun LobbyScreen(
                             label = "Sala Pública",
                             icon = Icons.Filled.Public,
                             selected = isPublicRoom,
-                            accent = SignalEmerald,
+                            accent = CinemaPresenceGreen,
                             onClick = { onIsPublicRoomChange(true) },
                             modifier = Modifier
                                 .weight(1f)
@@ -328,7 +348,7 @@ fun LobbyScreen(
                             label = "Sala Privada",
                             icon = Icons.Filled.Lock,
                             selected = !isPublicRoom,
-                            accent = AcousticCyan,
+                            accent = CinemaViolet,
                             onClick = { onIsPublicRoomChange(false) },
                             modifier = Modifier
                                 .weight(1f)
@@ -336,49 +356,32 @@ fun LobbyScreen(
                         )
                     }
 
-                    Button(
+                    CinemaPrimaryGradientButton(
+                        text = "Abrir nossa sala",
                         onClick = onCreateRoom,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("create_room_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AcousticCyan,
-                            contentColor = ObsidianBackground
-                        )
-                    ) {
-                        Text(
-                            text = "Criar Sala como Anfitrião",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                            .testTag("create_room_button")
+                    )
                 }
             }
 
-            // Join with 6-Digit Code Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
+            // Join with 6-Digit Amber Code Card
+            CinemaSurfaceCard(
+                level = CinemaSurfaceLevel.Base,
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(18.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Entrar com Código",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
+                        text = "Entrar com código",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = CinemaTextPrimary
                     )
                     Text(
-                        text = "Digite o código de 6 dígitos enviado pelo anfitrião.",
+                        text = "Digite os 6 dígitos do convite para entrar direto na sessão.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = CinemaTextSecondary
                     )
 
                     OutlinedTextField(
@@ -390,43 +393,32 @@ fun LobbyScreen(
                             Icon(
                                 imageVector = Icons.Filled.Tag,
                                 contentDescription = "Código da sala",
-                                tint = SignalEmerald
+                                tint = CinemaAmber
                             )
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         textStyle = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = MaterialTheme.typography.labelMedium.fontFamily
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = CinemaAmberSoft
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = SignalEmerald,
-                            unfocusedBorderColor = ObsidianOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaAmber),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("join_code_input")
                     )
 
-                    FilledTonalButton(
+                    CinemaSecondaryButton(
+                        text = "Entrar na sala",
                         onClick = onJoinRoom,
                         enabled = joinCode.length == 6,
+                        leadingIcon = Icons.AutoMirrored.Filled.Login,
+                        iconTint = CinemaAmber,
+                        borderColor = CinemaAmber.copy(alpha = 0.5f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("join_room_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Login,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Entrar na Sala",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                            .testTag("join_room_button")
+                    )
                 }
             }
 
@@ -443,21 +435,18 @@ fun LobbyScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Public,
-                            contentDescription = "Salas Públicas",
-                            tint = SignalEmerald,
+                            contentDescription = "Salas abertas agora",
+                            tint = CinemaPresenceGreen,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Salas Públicas",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            text = "Salas abertas agora",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = CinemaTextPrimary
                         )
                     }
-                    Text(
-                        text = "${filteredPublicRooms.size} ativas",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SignalEmerald
+                    CinemaPresenceChip(
+                        text = "${filteredPublicRooms.size} ativas"
                     )
                 }
 
@@ -470,7 +459,7 @@ fun LobbyScreen(
                         Icon(
                             imageVector = Icons.Filled.Search,
                             contentDescription = "Pesquisar sala",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = CinemaTextMuted
                         )
                     },
                     trailingIcon = {
@@ -481,55 +470,49 @@ fun LobbyScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Limpar pesquisa"
+                                    contentDescription = "Limpar pesquisa",
+                                    tint = CinemaTextSecondary
                                 )
                             }
                         }
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SignalEmerald,
-                        unfocusedBorderColor = ObsidianOutline
-                    ),
-                    shape = RoundedCornerShape(16.dp),
+                    colors = cinemaTextFieldColors(focusColor = CinemaViolet),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("public_rooms_search_input")
                 )
 
                 if (filteredPublicRooms.isEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, ObsidianOutline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    CinemaSurfaceCard(
+                        level = CinemaSurfaceLevel.Base,
+                        cornerRadius = 20.dp,
+                        contentPadding = PaddingValues(vertical = 24.dp, horizontal = 18.dp)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 22.dp, horizontal = 16.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Groups,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(28.dp)
+                                tint = CinemaViolet.copy(alpha = 0.75f),
+                                modifier = Modifier.size(30.dp)
                             )
                             Text(
                                 text = if (publicRoomSearchQuery.isBlank()) {
-                                    "Nenhuma sala pública ativa no momento"
+                                    "Nenhuma sala aberta neste momento"
                                 } else {
                                     "Nenhuma sala encontrada para \"$publicRoomSearchQuery\""
                                 },
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = CinemaTextPrimary
                             )
                             Text(
-                                text = "Crie uma sala pública acima para aparecer aqui em tempo real.",
+                                text = "Abra uma sala pública acima para convidar mais gente para assistir junto.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = CinemaTextSecondary
                             )
                         }
                     }
@@ -551,7 +534,7 @@ fun LobbyScreen(
 @Composable
 private fun RoomVisibilityOption(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
     accent: Color,
     onClick: () -> Unit,
@@ -560,12 +543,12 @@ private fun RoomVisibilityOption(
     Row(
         modifier = modifier
             .height(44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (selected) accent.copy(alpha = 0.18f) else Color.Transparent)
             .border(
                 width = if (selected) 1.dp else 0.dp,
                 color = if (selected) accent.copy(alpha = 0.65f) else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
@@ -575,14 +558,14 @@ private fun RoomVisibilityOption(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (selected) accent else CinemaTextSecondary,
             modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) CinemaTextPrimary else CinemaTextSecondary,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
         )
@@ -594,19 +577,16 @@ private fun PublicRoomCard(
     room: PublicRoomSummary,
     onClick: () -> Unit
 ) {
-    Card(
+    CinemaSurfaceCard(
+        level = CinemaSurfaceLevel.Base,
+        cornerRadius = 20.dp,
+        borderColor = CinemaBorderSubtle.copy(alpha = 0.85f),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, ObsidianOutline.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
-            .testTag("public_room_card_${room.roomCode}")
+        modifier = Modifier.testTag("public_room_card_${room.roomCode}")
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -616,16 +596,15 @@ private fun PublicRoomCard(
             ) {
                 Text(
                     text = room.roomName.ifBlank { "Sala #${room.roomCode}" },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CinemaTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Anfitrião: ${room.hostName}",
+                    text = "Com ${room.hostName}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = CinemaTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -633,28 +612,9 @@ private fun PublicRoomCard(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(SignalEmerald.copy(alpha = 0.14f))
-                    .border(1.dp, SignalEmerald.copy(alpha = 0.45f), RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Groups,
-                    contentDescription = "Participantes",
-                    tint = SignalEmerald,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "${room.participantCount}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SignalEmerald,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            CinemaPresenceChip(
+                text = if (room.participantCount == 1) "1 na sala" else "${room.participantCount} juntos"
+            )
         }
     }
 }
