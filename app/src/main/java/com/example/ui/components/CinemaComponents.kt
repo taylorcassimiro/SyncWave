@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,18 +39,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaAmberContainer
-import com.example.ui.theme.CinemaAmberWarm
 import com.example.ui.theme.CinemaBorderMuted
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaBorderWarm
@@ -63,22 +73,117 @@ import com.example.ui.theme.CinemaPlumVoid
 import com.example.ui.theme.CinemaPresenceGreen
 import com.example.ui.theme.CinemaPresenceGreenContainer
 import com.example.ui.theme.CinemaSyncCyan
+import com.example.ui.theme.CinemaSyncCyanBright
 import com.example.ui.theme.CinemaSyncCyanContainer
+import com.example.ui.theme.CinemaSyncCyanDark
+import com.example.ui.theme.CinemaSyncCyanPillBrush
 import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.CinemaTextSecondary
 import com.example.ui.theme.CinemaViolet
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.OutfitFontFamily
 
 /**
- * Full-bleed deep plum canvas with restrained warm (coral/amber) and cool (violet/cyan)
- * ambient cinema room glows.
+ * Official SyncWave brand mark backed by the user's official logo artwork.
+ */
+@Composable
+fun SyncWaveOfficialLogoMark(
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 14.dp,
+    showGlowRing: Boolean = true
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (showGlowRing) {
+                    Modifier.shadow(
+                        elevation = 10.dp,
+                        shape = shape,
+                        ambientColor = CinemaCoral.copy(alpha = 0.45f),
+                        spotColor = CinemaViolet.copy(alpha = 0.45f)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
+            .border(
+                width = 1.25.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        CinemaCoral.copy(alpha = 0.72f),
+                        CinemaViolet.copy(alpha = 0.72f)
+                    )
+                ),
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.syncwave_official_logo),
+            contentDescription = "Logo oficial do SyncWave",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/**
+ * Stylized warm Coral -> Amber "SyncWave" wordmark with playful cyan sparkles,
+ * inspired by the Auth & Brand reference screen.
+ */
+@Composable
+fun SyncWaveWordmark(
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 32.sp,
+    showSparkles: Boolean = true
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(CinemaCoral, CinemaAmber, Color(0xFFFFD8A8))
+                        ),
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.6).sp
+                    )
+                ) {
+                    append("SyncWave")
+                }
+            },
+            fontSize = fontSize
+        )
+        if (showSparkles) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = CinemaSyncCyanBright,
+                modifier = Modifier.size((fontSize.value * 0.56f).dp)
+            )
+        }
+    }
+}
+
+/**
+ * Full-bleed deep plum canvas (#150C1C) with restrained warm (coral/amber)
+ * and cool (violet) cinema ambient glows.
  */
 @Composable
 fun CinemaAmbientBackdrop(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopCenter,
-    warmGlowAlpha: Float = 0.17f,
+    warmGlowAlpha: Float = 0.16f,
     coolGlowAlpha: Float = 0.13f,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -97,46 +202,42 @@ fun CinemaAmbientBackdrop(
             .drawBehind {
                 val w = size.width
                 val h = size.height
-                // Top-left warm projector glow (coral -> amber)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             CinemaCoral.copy(alpha = warmGlowAlpha),
-                            CinemaAmber.copy(alpha = warmGlowAlpha * 0.45f),
+                            CinemaAmber.copy(alpha = warmGlowAlpha * 0.42f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.12f, h * 0.06f),
+                        center = Offset(w * 0.14f, h * 0.08f),
                         radius = (w * 0.85f).coerceAtLeast(1f)
                     ),
                     radius = (w * 0.85f).coerceAtLeast(1f),
-                    center = Offset(w * 0.12f, h * 0.06f)
+                    center = Offset(w * 0.14f, h * 0.08f)
                 )
-                // Mid-right restrained cool violet glow
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             CinemaViolet.copy(alpha = coolGlowAlpha),
-                            CinemaSyncCyan.copy(alpha = coolGlowAlpha * 0.25f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.94f, h * 0.44f),
+                        center = Offset(w * 0.90f, h * 0.42f),
                         radius = (w * 0.78f).coerceAtLeast(1f)
                     ),
                     radius = (w * 0.78f).coerceAtLeast(1f),
-                    center = Offset(w * 0.94f, h * 0.44f)
+                    center = Offset(w * 0.90f, h * 0.42f)
                 )
-                // Soft bottom warm vignette
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            CinemaAmber.copy(alpha = warmGlowAlpha * 0.35f),
+                            CinemaAmber.copy(alpha = warmGlowAlpha * 0.30f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.28f, h * 0.96f),
-                        radius = (w * 0.72f).coerceAtLeast(1f)
+                        center = Offset(w * 0.25f, h * 0.95f),
+                        radius = (w * 0.68f).coerceAtLeast(1f)
                     ),
-                    radius = (w * 0.72f).coerceAtLeast(1f),
-                    center = Offset(w * 0.28f, h * 0.96f)
+                    radius = (w * 0.68f).coerceAtLeast(1f),
+                    center = Offset(w * 0.25f, h * 0.95f)
                 )
             },
         contentAlignment = contentAlignment,
@@ -151,7 +252,7 @@ enum class CinemaSurfaceLevel {
 }
 
 /**
- * Layered deep plum surface card with soft corners, subtle top sheen, and discreet border.
+ * Layered deep plum surface card (#20122A / #2B1838) with soft corners and subtle border (#3D2450).
  */
 @Composable
 fun CinemaSurfaceCard(
@@ -167,8 +268,8 @@ fun CinemaSurfaceCard(
     val bgBrush = when (level) {
         CinemaSurfaceLevel.Base -> Brush.verticalGradient(
             colors = listOf(
-                CinemaPlumSurface.copy(alpha = 0.96f),
-                CinemaPlumSurface.copy(alpha = 0.88f)
+                CinemaPlumSurface.copy(alpha = 0.98f),
+                CinemaPlumSurface.copy(alpha = 0.90f)
             )
         )
         CinemaSurfaceLevel.Raised -> Brush.verticalGradient(
@@ -179,14 +280,14 @@ fun CinemaSurfaceCard(
         )
         CinemaSurfaceLevel.WarmHighlight -> Brush.verticalGradient(
             colors = listOf(
-                CinemaPlumSurfaceHigh.copy(alpha = 0.94f),
+                CinemaPlumSurfaceHigh.copy(alpha = 0.95f),
                 CinemaPlumSurfaceRaised.copy(alpha = 0.96f)
             )
         )
     }
     val resolvedBorder = borderColor ?: when (level) {
-        CinemaSurfaceLevel.Base -> CinemaBorderMuted.copy(alpha = 0.9f)
-        CinemaSurfaceLevel.Raised -> CinemaBorderSubtle.copy(alpha = 0.85f)
+        CinemaSurfaceLevel.Base -> CinemaBorderSubtle.copy(alpha = 0.72f)
+        CinemaSurfaceLevel.Raised -> CinemaBorderSubtle
         CinemaSurfaceLevel.WarmHighlight -> CinemaBorderWarm.copy(alpha = 0.9f)
     }
 
@@ -203,7 +304,7 @@ fun CinemaSurfaceCard(
 }
 
 /**
- * Signature large Coral -> Amber gradient primary CTA button.
+ * Signature large Coral (#FF7A59) -> Amber (#FFB36B) gradient primary CTA button.
  */
 @Composable
 fun CinemaPrimaryGradientButton(
@@ -214,7 +315,7 @@ fun CinemaPrimaryGradientButton(
     isLoading: Boolean = false,
     leadingIcon: ImageVector? = null,
     height: Dp = 54.dp,
-    shape: Shape = RoundedCornerShape(18.dp)
+    shape: Shape = RoundedCornerShape(28.dp)
 ) {
     val active = enabled && !isLoading
     val backgroundBrush = if (active) {
@@ -227,7 +328,7 @@ fun CinemaPrimaryGradientButton(
             )
         )
     }
-    val contentColor = if (active) CinemaInkOnAccent else CinemaTextMuted
+    val contentColor = if (active) Color.White else CinemaTextMuted
 
     Surface(
         modifier = modifier
@@ -236,7 +337,7 @@ fun CinemaPrimaryGradientButton(
             .background(backgroundBrush)
             .border(
                 width = 1.dp,
-                color = if (active) Color.White.copy(alpha = 0.24f) else CinemaBorderMuted,
+                color = if (active) Color.White.copy(alpha = 0.25f) else CinemaBorderMuted,
                 shape = shape
             )
             .clickable(enabled = active, onClick = onClick),
@@ -252,7 +353,7 @@ fun CinemaPrimaryGradientButton(
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    color = CinemaInkOnAccent,
+                    color = Color.White,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(22.dp)
                 )
@@ -262,7 +363,7 @@ fun CinemaPrimaryGradientButton(
                         imageVector = leadingIcon,
                         contentDescription = null,
                         tint = contentColor,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
@@ -280,7 +381,7 @@ fun CinemaPrimaryGradientButton(
 }
 
 /**
- * Subtle layered plum secondary action button.
+ * Subtle layered plum pill/rounded secondary action button.
  */
 @Composable
 fun CinemaSecondaryButton(
@@ -289,14 +390,15 @@ fun CinemaSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
-    iconTint: Color = CinemaAmber,
+    iconTint: Color = CinemaViolet,
     borderColor: Color = CinemaBorderSubtle,
-    height: Dp = 50.dp
+    height: Dp = 50.dp,
+    shape: Shape = RoundedCornerShape(26.dp)
 ) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         border = BorderStroke(
             width = 1.dp,
             color = if (enabled) borderColor else CinemaBorderMuted
@@ -331,7 +433,7 @@ fun CinemaSecondaryButton(
 }
 
 /**
- * Green-only presence chip ("2 juntos agora", "3 abertas", etc.).
+ * Emerald green ONLY presence/voice chip ("● Presença: você está online", "● Taylor falando").
  */
 @Composable
 fun CinemaPresenceChip(
@@ -342,9 +444,9 @@ fun CinemaPresenceChip(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(CinemaPresenceGreenContainer.copy(alpha = 0.9f))
-            .border(1.dp, CinemaPresenceGreen.copy(alpha = 0.42f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .background(CinemaPresenceGreenContainer.copy(alpha = 0.92f))
+            .border(1.dp, CinemaPresenceGreen.copy(alpha = 0.48f), RoundedCornerShape(50))
+            .padding(horizontal = 11.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -370,35 +472,67 @@ fun CinemaPresenceChip(
 }
 
 /**
- * Cyan-only synchronization chip ("Em sincronia", "Sincronizando").
+ * Glowing Cyan ONLY synchronization chip ("● Em sincronia", "● Sincronizado • ao vivo").
  */
 @Composable
 fun CinemaSyncChip(
     text: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
 ) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(CinemaSyncCyanContainer.copy(alpha = 0.9f))
-            .border(1.dp, CinemaSyncCyan.copy(alpha = 0.42f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Sync,
-            contentDescription = null,
-            tint = CinemaSyncCyan,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = CinemaSyncCyan,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+    if (highlighted) {
+        Row(
+            modifier = modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(50),
+                    ambientColor = CinemaSyncCyanBright.copy(alpha = 0.55f),
+                    spotColor = CinemaSyncCyanBright.copy(alpha = 0.55f)
+                )
+                .clip(RoundedCornerShape(50))
+                .background(CinemaSyncCyanPillBrush)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = CinemaSyncCyanDark,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(50))
+                .background(CinemaSyncCyanContainer.copy(alpha = 0.92f))
+                .border(1.dp, CinemaSyncCyan.copy(alpha = 0.52f), RoundedCornerShape(50))
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Sync,
+                contentDescription = null,
+                tint = CinemaSyncCyan,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = CinemaSyncCyan,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -434,7 +568,7 @@ fun CinemaRoomCodeChip(
 }
 
 /**
- * Consistent deep plum input field colors.
+ * Consistent dark plum input field colors (#2B1838 container + #3D2450 border).
  */
 @Composable
 fun cinemaTextFieldColors(
@@ -443,8 +577,8 @@ fun cinemaTextFieldColors(
     return OutlinedTextFieldDefaults.colors(
         focusedBorderColor = focusColor,
         unfocusedBorderColor = CinemaBorderSubtle,
-        focusedContainerColor = CinemaPlumVoid.copy(alpha = 0.55f),
-        unfocusedContainerColor = CinemaPlumVoid.copy(alpha = 0.42f),
+        focusedContainerColor = CinemaPlumSurfaceRaised.copy(alpha = 0.85f),
+        unfocusedContainerColor = CinemaPlumSurfaceRaised.copy(alpha = 0.65f),
         focusedLabelColor = focusColor,
         unfocusedLabelColor = CinemaTextSecondary,
         focusedTextColor = CinemaTextPrimary,

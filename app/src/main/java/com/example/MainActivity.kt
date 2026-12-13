@@ -18,13 +18,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,10 +37,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.p2p.AppNetworkConfig
 import com.example.service.SyncWavePlaybackService
+import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.SyncWaveOfficialLogoMark
+import com.example.ui.components.SyncWaveWordmark
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FullscreenPlayerOverlay
 import com.example.ui.screens.HomeShellScreen
@@ -43,6 +53,7 @@ import com.example.ui.screens.OnboardingTutorialOverlay
 import com.example.ui.screens.RoomShellScreen
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaPlumBase
+import com.example.ui.theme.CinemaTextSecondary
 import com.example.ui.theme.SyncWaveTheme
 import com.example.viewmodel.SyncWaveViewModel
 
@@ -126,7 +137,6 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
     val exoPlayer by viewModel.exoPlayer.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // SAF zero-permission OpenDocument picker for local media files (including MKV)
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -135,21 +145,19 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         }
     }
 
-    // Runtime permission launcher for voice microphone
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.showMessage("Microfone liberado! Use o botão Segurar para Falar.")
+            viewModel.showMessage("Microfone liberado! Segure para falar com quem está na sala.")
         } else {
-            viewModel.showMessage("Permissão de microfone negada. Áudio de voz indisponível.")
+            viewModel.showMessage("Permissão de microfone negada. Voz indisponível por enquanto.")
         }
     }
 
-    // Android 13+ notification permission for media playback notification
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { /* Optional notification visibility; playback continues either way */ }
+    ) { }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -172,7 +180,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
     fun handleVoicePressStart() {
         val activeRoom = uiState.roomState
         if (activeRoom != null && !activeRoom.canLocalUserSpeak) {
-            viewModel.showMessage("Você não tem permissão para falar no áudio desta sala.")
+            viewModel.showMessage("O anfitrião desativou a voz para você nesta sala.")
             return
         }
         if (!viewModel.hasRecordAudioPermission()) {
@@ -199,18 +207,41 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         viewModel.showMessage("Código $code copiado!")
     }
 
+    fun handleQuickCopyInviteLink() {
+        val inviteUrl = viewModel.createQuickPrivateRoomAndGetInviteUrl()
+        if (!inviteUrl.isNullOrBlank()) {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Convite SyncWave", inviteUrl))
+            viewModel.showMessage("Sala privada aberta e link de convite copiado!")
+        }
+    }
+
     val currentUser = uiState.currentUser
     val activeRoom = uiState.roomState
 
     when {
         uiState.isAuthChecking -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(CinemaPlumBase),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = CinemaCoral)
+            CinemaAmbientBackdrop(contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    SyncWaveOfficialLogoMark(size = 92.dp, cornerRadius = 26.dp)
+                    Spacer(modifier = Modifier.height(18.dp))
+                    SyncWaveWordmark(fontSize = 32.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Assistir junto, sentir perto",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CinemaTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                    CircularProgressIndicator(
+                        color = CinemaCoral,
+                        strokeWidth = 2.8.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
 
@@ -226,6 +257,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                     pendingRoomCode = uiState.pendingDeepLinkRoomCode,
                     onSignUp = viewModel::signUpWithEmail,
                     onSignIn = viewModel::signInWithEmail,
+                    onResetPassword = viewModel::sendPasswordResetEmail,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onQuickGuestSignIn = viewModel::signInAnonymously,
                     contentPadding = innerPadding
@@ -237,6 +269,8 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
             HomeShellScreen(
                 currentUser = currentUser,
                 isSavingProfile = uiState.isSavingProfile,
+                daysTogetherCount = uiState.daysTogetherCount,
+                sharedReactions = uiState.sharedReactions,
                 roomNameInput = uiState.createRoomNameInput,
                 isPublicRoom = uiState.createRoomIsPublic,
                 joinCode = uiState.joinCodeInput,
@@ -250,6 +284,8 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 onCreateRoom = viewModel::createRoom,
                 onJoinRoom = viewModel::joinRoom,
                 onJoinPublicRoom = viewModel::joinPublicRoom,
+                onQuickCopyInviteLink = ::handleQuickCopyInviteLink,
+                onSendSharedReaction = viewModel::sendSharedReaction,
                 onSaveProfile = viewModel::updateUserProfile,
                 onOpenTutorial = viewModel::replayOnboardingTutorial,
                 onSignOut = viewModel::signOut
@@ -308,6 +344,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 onChatDraftChange = viewModel::updateChatDraft,
                 onSendChatMessage = { viewModel.sendChatMessage() },
                 onDismissChatMessage = viewModel::dismissFloatingChatMessage,
+                onSendSharedReaction = viewModel::sendSharedReaction,
                 onBrowserUrlChanged = viewModel::updateBrowserUrl,
                 onWebStreamDetected = viewModel::onWebStreamDetected,
                 onSendDetectedStream = viewModel::loadDetectedWebStream,
@@ -322,6 +359,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 onSetParticipantAdmin = viewModel::setParticipantAdmin,
                 onBanParticipant = viewModel::banParticipant,
                 onUnbanParticipant = viewModel::unbanParticipant,
+                onSaveProfile = viewModel::updateUserProfile,
                 onPttStart = ::handleVoicePressStart,
                 onPttEnd = viewModel::stopPushToTalk
             )

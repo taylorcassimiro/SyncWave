@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,11 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,57 +34,72 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.auth.NeonAvatarPalette
 import com.example.ui.components.CinemaAmbientBackdrop
 import com.example.ui.components.CinemaPrimaryGradientButton
-import com.example.ui.components.CinemaSecondaryButton
-import com.example.ui.components.CinemaSurfaceCard
-import com.example.ui.components.CinemaSurfaceLevel
+import com.example.ui.components.CinemaRoomCodeChip
+import com.example.ui.components.RobotAvatarState
+import com.example.ui.components.RobotColorVariant
+import com.example.ui.components.SyncWaveAuthCoupleIllustration
+import com.example.ui.components.SyncWaveOfficialLogoMark
+import com.example.ui.components.SyncWaveRobotAvatar
+import com.example.ui.components.SyncWaveWordmark
 import com.example.ui.components.cinemaTextFieldColors
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaAmberContainer
-import com.example.ui.theme.CinemaAmberSoft
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaCoralAmberBrush
 import com.example.ui.theme.CinemaDanger
-import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaDangerContainer
+import com.example.ui.theme.CinemaDangerOnContainer
 import com.example.ui.theme.CinemaPlumSurface
-import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaPlumSurfaceRaised
+import com.example.ui.theme.CinemaPresenceGreen
+import com.example.ui.theme.CinemaSyncCyan
+import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.CinemaTextSecondary
 import com.example.ui.theme.CinemaViolet
+
+private enum class AuthScreenTab {
+    SIGN_IN,
+    SIGN_UP
+}
 
 @Composable
 fun AuthScreen(
@@ -93,456 +108,636 @@ fun AuthScreen(
     pendingRoomCode: String?,
     onSignUp: (username: String, avatarColor: String, email: String, password: String) -> Unit,
     onSignIn: (email: String, password: String) -> Unit,
+    onResetPassword: (email: String) -> Unit,
     onGoogleSignIn: () -> Unit,
     onQuickGuestSignIn: (username: String, avatarColor: String) -> Unit,
-    contentPadding: PaddingValues,
-    modifier: Modifier = Modifier
+    contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
-    var isSignUpMode by remember { mutableStateOf(true) }
-    var username by remember { mutableStateOf("") }
-    var selectedColorHex by remember { mutableStateOf(NeonAvatarPalette.DEFAULT_COLOR) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
+    // Defaults to Entrar (SIGN_IN) per design mockup #1
+    var activeTab by rememberSaveable { mutableStateOf(AuthScreenTab.SIGN_IN) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var selectedColor by rememberSaveable { mutableStateOf(NeonAvatarPalette.DEFAULT_COLOR) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
-    val selectedColor = remember(selectedColorHex) { parseAvatarColor(selectedColorHex) }
-    val scrollState = rememberScrollState()
+    var showResetPasswordDialog by remember { mutableStateOf(false) }
+    var resetEmailInput by remember { mutableStateOf("") }
+    var showQuickGuestDialog by remember { mutableStateOf(false) }
+    var quickGuestName by remember { mutableStateOf("") }
 
-    CinemaAmbientBackdrop(
-        modifier = modifier
-            .padding(contentPadding)
-            .imePadding(),
-        contentAlignment = Alignment.TopCenter,
-        warmGlowAlpha = 0.22f,
-        coolGlowAlpha = 0.14f
-    ) {
+    CinemaAmbientBackdrop(warmGlowAlpha = 0.20f, coolGlowAlpha = 0.14f) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .widthIn(max = 520.dp)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 22.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .imePadding()
+                .padding(horizontal = 22.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Cinema Brand Emblem with warm coral-amber rim
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(CinemaCoralAmberBrush)
-                    .padding(2.dp),
-                contentAlignment = Alignment.Center
+            // Brand header: Official logo emblem + stylized SyncWave wordmark
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_syncwave_icon_1796928123898),
-                    contentDescription = "Logo SyncWave",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(20.dp))
-                )
+                SyncWaveOfficialLogoMark(size = 44.dp, cornerRadius = 13.dp)
+                SyncWaveWordmark(fontSize = 31.sp, showSparkles = true)
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "SyncWave",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = CinemaTextPrimary
-                )
-                Text(
-                    text = "Cinema à distância: o mesmo play, na mesma hora, com quem você ama",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CinemaTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-            }
+            Spacer(modifier = Modifier.height(8.dp))
 
+            // Coral & Violet cute robots holding glowing Play screen
+            SyncWaveAuthCoupleIllustration(
+                width = 210.dp,
+                height = 118.dp
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Deep link invite callout if user opened an invite link before signing in
             if (!pendingRoomCode.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CinemaAmberContainer.copy(alpha = 0.92f))
-                        .border(1.dp, CinemaAmber.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CinemaAmberContainer.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, CinemaAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Convite recebido para a sala #$pendingRoomCode — entre na sua conta para abrir direto.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CinemaAmberSoft,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CinemaRoomCodeChip(roomCode = pendingRoomCode)
+                        Text(
+                            text = "Entre para ir direto para a sala do convite.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CinemaTextPrimary
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Segmented Auth Mode Switcher
+            // Segmented pill switcher: Entrar (default) | Criar conta
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .background(CinemaPlumSurface)
-                    .border(1.dp, CinemaBorderSubtle, RoundedCornerShape(18.dp))
+                    .border(1.dp, CinemaBorderSubtle, RoundedCornerShape(28.dp))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                AuthModeTabButton(
-                    label = "Criar conta",
-                    selected = isSignUpMode,
-                    onClick = { isSignUpMode = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("auth_mode_signup_tab")
-                )
-                AuthModeTabButton(
+                AuthSegmentPill(
                     label = "Entrar",
-                    selected = !isSignUpMode,
-                    onClick = { isSignUpMode = false },
+                    selected = activeTab == AuthScreenTab.SIGN_IN,
+                    onClick = { activeTab = AuthScreenTab.SIGN_IN },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("auth_mode_login_tab")
+                        .testTag("auth_mode_login")
+                )
+                AuthSegmentPill(
+                    label = "Criar conta",
+                    selected = activeTab == AuthScreenTab.SIGN_UP,
+                    onClick = { activeTab = AuthScreenTab.SIGN_UP },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("auth_mode_signup")
                 )
             }
 
-            // Main Layered Plum Form Card
-            CinemaSurfaceCard(
-                level = CinemaSurfaceLevel.Raised,
-                cornerRadius = 24.dp,
-                contentPadding = PaddingValues(20.dp)
-            ) {
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Welcoming greeting copy
+            Text(
+                text = if (activeTab == AuthScreenTab.SIGN_IN) {
+                    "Bem-vindo de volta!"
+                } else {
+                    "Vamos criar sua conta"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                color = CinemaTextPrimary,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = if (activeTab == AuthScreenTab.SIGN_IN) {
+                    "Que bom te ver outra vez 💜"
+                } else {
+                    "O mesmo play, na mesma hora, com quem você ama 💜"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = CinemaTextSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Sign-up extra fields: Nome + Robot color selector
+            AnimatedVisibility(visible = activeTab == AuthScreenTab.SIGN_UP) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (isSignUpMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(selectedColor.copy(alpha = 0.2f))
-                                    .border(2.dp, selectedColor, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = username.trim().take(1).uppercase().ifBlank { "?" },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = selectedColor,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Seu lugar na sala",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = CinemaTextPrimary
-                                )
-                                Text(
-                                    text = "Escolha como quer aparecer e a cor do seu avatar.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CinemaTextSecondary
-                                )
-                            }
-                        }
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it.take(30) },
+                        label = { Text("Nome") },
+                        placeholder = { Text("Como seu par vai te ver") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = CinemaViolet
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_username_input")
+                    )
 
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it.take(30) },
-                            singleLine = true,
-                            label = { Text("Nome de usuário") },
-                            placeholder = { Text("Como quem está na sala vai te ver") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.Person,
-                                    contentDescription = "Nome de usuário",
-                                    tint = selectedColor
-                                )
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            colors = cinemaTextFieldColors(focusColor = selectedColor),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_username_input")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(CinemaPlumSurface)
+                            .border(1.dp, CinemaBorderSubtle, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SyncWaveRobotAvatar(
+                            colorHex = selectedColor,
+                            size = 46.dp,
+                            state = RobotAvatarState.FELIZ,
+                            seedKey = "signup_preview_$selectedColor"
                         )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Cor do avatar",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Cor do seu robozinho",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = CinemaTextSecondary
                             )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(NeonAvatarPalette.colors) { hex ->
-                                    val swatchColor = parseAvatarColor(hex)
-                                    val isSelected = hex == selectedColorHex
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                RobotColorVariant.entries.forEach { variant ->
+                                    val isSelected = selectedColor.equals(variant.hex, ignoreCase = true)
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(28.dp)
                                             .clip(CircleShape)
-                                            .clickable { selectedColorHex = hex }
-                                            .testTag("avatar_color_$hex"),
+                                            .background(variant.color)
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { selectedColor = variant.hex }
+                                            .testTag("auth_color_${variant.hex}"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(if (isSelected) 38.dp else 32.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .border(
-                                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) CinemaTextPrimary else Color.Black.copy(alpha = 0.4f),
-                                                    shape = CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Check,
-                                                    contentDescription = "Cor selecionada",
-                                                    tint = CinemaPlumVoid,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "Selecionado",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it.take(254) },
-                        singleLine = true,
-                        label = { Text("E-mail") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Email,
-                                contentDescription = "E-mail",
-                                tint = CinemaAmber
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next
-                        ),
-                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_email_input")
-                    )
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it.take(64) },
-                        singleLine = true,
-                        label = { Text("Senha") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = "Senha",
-                                tint = CinemaViolet
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { showPassword = !showPassword },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
-                                    tint = CinemaTextSecondary
-                                )
-                            }
-                        },
-                        visualTransformation = if (showPassword) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        ),
-                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_password_input")
-                    )
-
-                    if (!errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CinemaDanger
-                        )
-                    }
-
-                    CinemaPrimaryGradientButton(
-                        text = if (isSignUpMode) "Criar conta" else "Entrar",
-                        onClick = {
-                            if (isSignUpMode) {
-                                onSignUp(username, selectedColorHex, email, password)
-                            } else {
-                                onSignIn(email, password)
-                            }
-                        },
-                        enabled = !isLoading,
-                        isLoading = isLoading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_submit_button")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = CinemaBorderSubtle.copy(alpha = 0.7f)
-                        )
-                        Text(
-                            text = "ou",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CinemaTextSecondary
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = CinemaBorderSubtle.copy(alpha = 0.7f)
-                        )
-                    }
-
-                    // Entrar com Google
-                    Button(
-                        onClick = onGoogleSignIn,
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFFFFBF7),
-                            contentColor = Color(0xFF1F1724),
-                            disabledContainerColor = Color(0xFFFFFBF7).copy(alpha = 0.5f),
-                            disabledContentColor = Color(0xFF1F1724).copy(alpha = 0.5f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("auth_google_signin_button")
-                    ) {
-                        GoogleGMark(modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Entrar com Google",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    if (isSignUpMode) {
-                        CinemaSecondaryButton(
-                            text = "Entrar sem senha",
-                            onClick = { onQuickGuestSignIn(username, selectedColorHex) },
-                            enabled = !isLoading && username.trim().length >= 2,
-                            leadingIcon = Icons.Filled.Bolt,
-                            iconTint = CinemaAmber,
-                            borderColor = CinemaBorderSubtle,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_quick_guest_button")
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(2.dp))
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            // Email field (up to 254 chars, trimmed on submit)
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it.take(254) },
+                label = { Text("E-mail") },
+                placeholder = { Text("seuemail@email.com") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Email,
+                        contentDescription = null,
+                        tint = CinemaViolet
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_email_input")
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Password field with visibility eye toggle
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it.take(72) },
+                label = { Text("Senha") },
+                placeholder = { Text("••••••••") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = CinemaViolet
+                    )
+                },
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            imageVector = if (passwordVisible) {
+                                Icons.Filled.VisibilityOff
+                            } else {
+                                Icons.Filled.Visibility
+                            },
+                            contentDescription = if (passwordVisible) "Ocultar senha" else "Mostrar senha",
+                            tint = CinemaTextSecondary
+                        )
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (!isLoading) {
+                            val trimmedEmail = email.trim()
+                            if (activeTab == AuthScreenTab.SIGN_UP) {
+                                onSignUp(username, selectedColor, trimmedEmail, password)
+                            } else {
+                                onSignIn(trimmedEmail, password)
+                            }
+                        }
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_password_input")
+            )
+
+            // Working "Esqueci minha senha" link on Sign In tab
+            if (activeTab == AuthScreenTab.SIGN_IN) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = "Esqueci minha senha",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDecoration = TextDecoration.Underline
+                        ),
+                        color = CinemaTextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !isLoading) {
+                                resetEmailInput = email.trim()
+                                showResetPasswordDialog = true
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("auth_forgot_password")
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CinemaDangerContainer,
+                    border = BorderStroke(1.dp, CinemaDanger.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CinemaDangerOnContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Primary Coral -> Amber CTA
+            CinemaPrimaryGradientButton(
+                text = if (activeTab == AuthScreenTab.SIGN_IN) "Entrar" else "Criar conta",
+                onClick = {
+                    val trimmedEmail = email.trim()
+                    if (activeTab == AuthScreenTab.SIGN_UP) {
+                        onSignUp(username, selectedColor, trimmedEmail, password)
+                    } else {
+                        onSignIn(trimmedEmail, password)
+                    }
+                },
+                enabled = !isLoading,
+                isLoading = isLoading,
+                height = 54.dp,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_submit_button")
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // "Continuar com Google" pill button
+            OutlinedButton(
+                onClick = onGoogleSignIn,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(1.dp, CinemaViolet.copy(alpha = 0.55f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = CinemaPlumSurfaceRaised.copy(alpha = 0.72f),
+                    contentColor = CinemaTextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("auth_google_button")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "G",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF4285F4),
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Continuar com Google",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CinemaTextPrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Dashed "⚡ Entrar rápido sem senha" pill button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(CinemaPlumSurface.copy(alpha = 0.75f))
+                    .clickable(enabled = !isLoading) {
+                        quickGuestName = username
+                        showQuickGuestDialog = true
+                    }
+                    .testTag("auth_guest_quick_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRoundRect(
+                        color = CinemaSyncCyan.copy(alpha = 0.65f),
+                        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx()),
+                        style = Stroke(
+                            width = 1.3.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                        )
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = null,
+                        tint = CinemaSyncCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Entrar rápido sem senha",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Bottom emerald presence line
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(CinemaPresenceGreen)
+                )
+                Text(
+                    text = "Presença: você está online",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinemaTextSecondary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
-}
 
-@Composable
-private fun GoogleGMark(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val strokeWidth = size.minDimension * 0.18f
-        val inset = strokeWidth * 0.5f
-        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-        val topLeft = Offset(inset, inset)
+    if (showResetPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetPasswordDialog = false },
+            containerColor = CinemaPlumSurface,
+            titleContentColor = CinemaTextPrimary,
+            textContentColor = CinemaTextSecondary,
+            title = {
+                Text(
+                    text = "Redefinir senha",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Informe seu e-mail cadastrado e enviaremos um link para criar uma nova senha.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CinemaTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = resetEmailInput,
+                        onValueChange = { resetEmailInput = it.take(254) },
+                        label = { Text("E-mail") },
+                        placeholder = { Text("seuemail@email.com") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetPasswordDialog = false
+                        onResetPassword(resetEmailInput.trim())
+                    }
+                ) {
+                    Text("Enviar link", color = CinemaCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetPasswordDialog = false }) {
+                    Text("Cancelar", color = CinemaTextMuted)
+                }
+            }
+        )
+    }
 
-        drawArc(
-            color = Color(0xFFEA4335),
-            startAngle = -145f,
-            sweepAngle = 100f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-        )
-        drawArc(
-            color = Color(0xFFFBBC05),
-            startAngle = 145f,
-            sweepAngle = 70f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-        )
-        drawArc(
-            color = Color(0xFF34A853),
-            startAngle = 45f,
-            sweepAngle = 100f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-        )
-        drawArc(
-            color = Color(0xFF4285F4),
-            startAngle = -10f,
-            sweepAngle = 60f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-        )
-        drawLine(
-            color = Color(0xFF4285F4),
-            start = Offset(size.width * 0.52f, size.height * 0.50f),
-            end = Offset(size.width * 0.92f, size.height * 0.50f),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Butt
+    if (showQuickGuestDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickGuestDialog = false },
+            containerColor = CinemaPlumSurface,
+            titleContentColor = CinemaTextPrimary,
+            textContentColor = CinemaTextSecondary,
+            title = {
+                Text(
+                    text = "Entrar rápido sem senha",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    SyncWaveRobotAvatar(
+                        colorHex = selectedColor,
+                        size = 76.dp,
+                        state = RobotAvatarState.FELIZ,
+                        showSparkles = true,
+                        seedKey = "quick_guest_$selectedColor"
+                    )
+                    OutlinedTextField(
+                        value = quickGuestName,
+                        onValueChange = { quickGuestName = it.take(30) },
+                        label = { Text("Seu apelido") },
+                        placeholder = { Text("Ex: Taylor ou Amor") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_guest_name_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RobotColorVariant.entries.forEach { variant ->
+                            val isSelected = selectedColor.equals(variant.hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(variant.color)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedColor = variant.hex },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showQuickGuestDialog = false
+                        onQuickGuestSignIn(
+                            quickGuestName.trim().ifBlank { "Convidado" },
+                            selectedColor
+                        )
+                    }
+                ) {
+                    Text("Entrar agora", color = CinemaCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickGuestDialog = false }) {
+                    Text("Cancelar", color = CinemaTextMuted)
+                }
+            }
         )
     }
 }
 
 @Composable
-private fun AuthModeTabButton(
+private fun AuthSegmentPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .then(
-                if (selected) Modifier.background(CinemaCoralAmberBrush)
-                else Modifier.background(Color.Transparent)
+            .height(42.dp)
+            .clip(shape)
+            .background(
+                if (selected) {
+                    CinemaCoralAmberBrush
+                } else {
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -550,7 +745,7 @@ private fun AuthModeTabButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) CinemaInkOnAccent else CinemaTextSecondary,
+            color = if (selected) Color.White else CinemaTextSecondary,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
@@ -559,5 +754,5 @@ private fun AuthModeTabButton(
 fun parseAvatarColor(hex: String): Color {
     return runCatching {
         Color(android.graphics.Color.parseColor(hex))
-    }.getOrDefault(CinemaCoral)
+    }.getOrElse { CinemaCoral }
 }

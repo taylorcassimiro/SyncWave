@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
@@ -29,7 +33,6 @@ import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
@@ -39,6 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.auth.UserProfile
 import com.example.data.ParticipantPermissionOverrides
 import com.example.data.ParticipantRole
 import com.example.data.RoomParticipant
@@ -70,17 +75,21 @@ import com.example.ui.components.CinemaSecondaryButton
 import com.example.ui.components.CinemaSurfaceCard
 import com.example.ui.components.CinemaSurfaceLevel
 import com.example.ui.components.PulsingSpeakingDot
+import com.example.ui.components.RobotAvatarState
+import com.example.ui.components.RobotColorVariant
+import com.example.ui.components.SyncWaveRobotAvatar
 import com.example.ui.components.UserAvatarCircle
+import com.example.ui.components.cinemaTextFieldColors
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaBorderMuted
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaDanger
-import com.example.ui.theme.CinemaInkOnAccent
 import com.example.ui.theme.CinemaPlumSurfaceHigh
 import com.example.ui.theme.CinemaPlumSurfaceRaised
 import com.example.ui.theme.CinemaPlumVoid
 import com.example.ui.theme.CinemaPresenceGreen
+import com.example.ui.theme.CinemaPresenceGreenRich
 import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.CinemaTextSecondary
@@ -90,6 +99,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomSettingsTabContent(
+    currentUser: UserProfile?,
+    isSavingProfile: Boolean,
     roomState: RoomState,
     onCopyCode: () -> Unit,
     onShareInvite: () -> Unit,
@@ -98,12 +109,31 @@ fun RoomSettingsTabContent(
     onSetParticipantAdmin: (participantId: String, makeAdmin: Boolean) -> Unit,
     onBanParticipant: (String) -> Unit,
     onUnbanParticipant: (String) -> Unit,
+    onSaveProfile: (username: String, bio: String, avatarColor: String, photoBase64: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedParticipantId by remember { mutableStateOf<String?>(null) }
     val selectedParticipant = remember(selectedParticipantId, roomState.participants) {
         selectedParticipantId?.let { id -> roomState.participants.firstOrNull { it.id == id } }
     }
+
+    var draftName by remember(currentUser?.uid, currentUser?.username) {
+        mutableStateOf(currentUser?.username.orEmpty())
+    }
+    var draftBio by remember(currentUser?.uid, currentUser?.bio) {
+        mutableStateOf(currentUser?.bio.orEmpty())
+    }
+    var draftColor by remember(currentUser?.uid, currentUser?.avatarColor) {
+        mutableStateOf(
+            RobotColorVariant.fromHex(currentUser?.avatarColor ?: RobotColorVariant.CORAL.hex).hex
+        )
+    }
+
+    val profileHasChanges = currentUser != null && (
+        draftName.trim() != currentUser.username ||
+            draftBio.trim() != currentUser.bio ||
+            !draftColor.equals(currentUser.avatarColor, ignoreCase = true)
+        )
 
     CinemaAmbientBackdrop(
         modifier = modifier.fillMaxSize(),
@@ -113,37 +143,178 @@ fun RoomSettingsTabContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .widthIn(max = 600.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Room Identity, 6-Digit Amber Code & Share Invite Card
+            // Unified "Perfil & Sala" Header
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Perfil & Sala",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Personalize seu robozinho e ajuste as permissões da sessão.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CinemaTextSecondary
+                    )
+                }
+            }
+
+            // Interactive "Avatar do robozinho" Card (Mockup #3 Right in Dark Plum)
+            if (currentUser != null) {
+                item {
+                    val selectedVariant = RobotColorVariant.fromHex(draftColor)
+                    CinemaSurfaceCard(
+                        level = CinemaSurfaceLevel.Raised,
+                        cornerRadius = 22.dp,
+                        borderColor = selectedVariant.color.copy(alpha = 0.45f),
+                        contentPadding = PaddingValues(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Avatar do robozinho",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = CinemaTextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Personalize seu robô",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinemaTextSecondary
+                                )
+                            }
+
+                            SyncWaveRobotAvatar(
+                                colorHex = draftColor,
+                                size = 94.dp,
+                                state = RobotAvatarState.FELIZ,
+                                showSparkles = true,
+                                seedKey = "room_settings_robot_$draftColor"
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                RobotColorVariant.entries.forEach { variant ->
+                                    val isSelected = draftColor.equals(variant.hex, ignoreCase = true)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { draftColor = variant.hex }
+                                            .padding(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(variant.color)
+                                                .border(
+                                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                                    shape = CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = variant.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) variant.color else CinemaTextMuted,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = draftName,
+                                onValueChange = { draftName = it.take(30) },
+                                label = { Text("Nome") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = cinemaTextFieldColors(focusColor = selectedVariant.color),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = draftBio,
+                                onValueChange = { draftBio = it.take(180) },
+                                label = { Text("Bio") },
+                                placeholder = { Text("Amante de sci-fi e pipoca ♡") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = cinemaTextFieldColors(focusColor = CinemaViolet),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            CinemaPrimaryGradientButton(
+                                text = if (profileHasChanges) "Salvar alterações" else "Salvar alterações • sem mudanças",
+                                onClick = {
+                                    onSaveProfile(draftName, draftBio, draftColor, currentUser.photoBase64)
+                                },
+                                enabled = profileHasChanges && !isSavingProfile && draftName.trim().length >= 2,
+                                isLoading = isSavingProfile,
+                                height = 48.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Room Identity, 6-Digit Amber Code & Invite Share Card
             item {
                 CinemaSurfaceCard(
                     level = CinemaSurfaceLevel.WarmHighlight,
-                    cornerRadius = 24.dp,
+                    cornerRadius = 22.dp,
                     borderColor = CinemaAmber.copy(alpha = 0.42f),
-                    contentPadding = PaddingValues(18.dp)
+                    contentPadding = PaddingValues(16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
                                     text = roomState.displayRoomName,
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = CinemaTextPrimary,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (roomState.isPublic) Icons.Filled.Public else Icons.Filled.Lock,
@@ -168,14 +339,13 @@ fun RoomSettingsTabContent(
                             RoleBadgeChip(role = localRole)
                         }
 
-                        // Amber Room Code Ticket Well
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(CinemaPlumVoid.copy(alpha = 0.72f))
                                 .border(1.dp, CinemaAmber.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -187,7 +357,7 @@ fun RoomSettingsTabContent(
                                 )
                                 Text(
                                     text = roomState.roomCode.chunked(3).joinToString(" "),
-                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                    style = MaterialTheme.typography.headlineSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily
                                     ),
                                     color = CinemaAmber,
@@ -200,8 +370,8 @@ fun RoomSettingsTabContent(
                                 onClick = onCopyCode,
                                 leadingIcon = Icons.Filled.ContentCopy,
                                 iconTint = CinemaAmber,
-                                borderColor = CinemaAmber.copy(alpha = 0.5f),
-                                height = 44.dp,
+                                borderColor = CinemaAmber.copy(alpha = 0.50f),
+                                height = 42.dp,
                                 modifier = Modifier.testTag("copy_room_code_button")
                             )
                         }
@@ -210,7 +380,7 @@ fun RoomSettingsTabContent(
                             text = "Compartilhar convite da sala",
                             onClick = onShareInvite,
                             leadingIcon = Icons.Filled.Share,
-                            height = 52.dp,
+                            height = 50.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("share_invite_button")
@@ -219,7 +389,7 @@ fun RoomSettingsTabContent(
                 }
             }
 
-            // General Room Permissions Card ("Quem pode fazer o quê")
+            // "Configurações da sala" with Emerald Green switches (Mockup #3 Right)
             item {
                 val perms = roomState.permissions
                 val canEdit = roomState.canLocalUserModerate
@@ -227,43 +397,33 @@ fun RoomSettingsTabContent(
                 CinemaSurfaceCard(
                     level = CinemaSurfaceLevel.Base,
                     cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(18.dp)
+                    contentPadding = PaddingValues(16.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Shield,
-                                contentDescription = "Quem pode fazer o quê",
-                                tint = CinemaViolet,
-                                modifier = Modifier.size(22.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Configurações da sala",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CinemaTextPrimary,
+                                fontWeight = FontWeight.Bold
                             )
-                            Column {
-                                Text(
-                                    text = "Quem pode fazer o quê",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = CinemaTextPrimary
-                                )
-                                Text(
-                                    text = if (canEdit) {
-                                        "Ajuste o que todos os convidados podem fazer durante a sessão."
-                                    } else {
-                                        "Definido pelo anfitrião e administradores."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CinemaTextSecondary
-                                )
-                            }
+                            Text(
+                                text = if (canEdit) {
+                                    "Defina o que todos podem fazer durante a sessão."
+                                } else {
+                                    "Ajustado pelo anfitrião da sala."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CinemaTextSecondary
+                            )
                         }
 
                         HorizontalDivider(color = CinemaBorderMuted)
 
                         PermissionSwitchRow(
                             icon = Icons.Filled.PauseCircleOutline,
-                            title = "Todos podem pausar o vídeo",
-                            subtitle = "Pausar, continuar e avançar o tempo",
+                            title = "Todos podem pausar",
+                            subtitle = "Quem estiver na sessão pode pausar o filme",
                             checked = perms.everyoneCanPause,
                             enabled = canEdit,
                             onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanPause = it)) },
@@ -273,7 +433,7 @@ fun RoomSettingsTabContent(
                         PermissionSwitchRow(
                             icon = Icons.Filled.VideoLibrary,
                             title = "Todos podem escolher vídeos",
-                            subtitle = "Carregar arquivos locais, links ou vídeos da web",
+                            subtitle = "Permitir que todos escolham vídeos na sala",
                             checked = perms.everyoneCanAddMedia,
                             enabled = canEdit,
                             onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanAddMedia = it)) },
@@ -282,8 +442,8 @@ fun RoomSettingsTabContent(
 
                         PermissionSwitchRow(
                             icon = Icons.Filled.ChatBubbleOutline,
-                            title = "Todos podem escrever na conversa",
-                            subtitle = "Enviar mensagens na conversa da sessão",
+                            title = "Conversa",
+                            subtitle = "Mensagens da sessão ativadas",
                             checked = perms.everyoneCanChat,
                             enabled = canEdit,
                             onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanChat = it)) },
@@ -292,8 +452,8 @@ fun RoomSettingsTabContent(
 
                         PermissionSwitchRow(
                             icon = Icons.Filled.Mic,
-                            title = "Todos podem falar no microfone",
-                            subtitle = "Usar o botão Segurar para falar",
+                            title = "Voz",
+                            subtitle = "Chat de voz habilitado",
                             checked = perms.everyoneCanSpeak,
                             enabled = canEdit,
                             onCheckedChange = { onUpdateRoomPermissions(perms.copy(everyoneCanSpeak = it)) },
@@ -303,7 +463,7 @@ fun RoomSettingsTabContent(
                 }
             }
 
-            // Participants Header
+            // Participants Header & List
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -316,8 +476,9 @@ fun RoomSettingsTabContent(
                     ) {
                         Text(
                             text = "Na sala agora",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = CinemaTextPrimary
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold
                         )
                         if (roomState.canLocalUserModerate) {
                             Text(
@@ -328,12 +489,11 @@ fun RoomSettingsTabContent(
                         }
                     }
                     CinemaPresenceChip(
-                        text = if (roomState.participants.size == 1) "1 juntos agora" else "${roomState.participants.size} juntos agora"
+                        text = if (roomState.participants.size == 1) "1 na sala" else "${roomState.participants.size} juntos agora"
                     )
                 }
             }
 
-            // Participants List
             items(roomState.participants, key = { it.id }) { participant ->
                 val canModerateTarget = roomState.canLocalUserModerateTarget(participant)
                 ParticipantRowCard(
@@ -347,13 +507,12 @@ fun RoomSettingsTabContent(
                 )
             }
 
-            // Banned Users Section (Host & Admins when non-empty)
             if (roomState.canLocalUserModerate && roomState.bannedUsers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Banidos da sala (${roomState.bannedUsers.size})",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = CinemaDanger,
                         fontWeight = FontWeight.Bold
                     )
@@ -397,12 +556,11 @@ fun RoomSettingsTabContent(
             }
 
             item {
-                Spacer(modifier = Modifier.height(84.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 
-    // Participant Moderation Bottom Sheet
     if (selectedParticipant != null && roomState.canLocalUserModerateTarget(selectedParticipant)) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -453,7 +611,7 @@ private fun PermissionSwitchRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) CinemaCoral else CinemaTextMuted,
+                tint = if (checked) CinemaPresenceGreen else CinemaTextMuted,
                 modifier = Modifier.size(20.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -461,7 +619,7 @@ private fun PermissionSwitchRow(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
                     color = CinemaTextPrimary,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = subtitle,
@@ -476,8 +634,8 @@ private fun PermissionSwitchRow(
             onCheckedChange = onCheckedChange,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = CinemaInkOnAccent,
-                checkedTrackColor = CinemaCoral,
+                checkedThumbColor = Color.White,
+                checkedTrackColor = CinemaPresenceGreenRich,
                 uncheckedThumbColor = CinemaTextSecondary,
                 uncheckedTrackColor = CinemaPlumSurfaceHigh,
                 uncheckedBorderColor = CinemaBorderSubtle
@@ -523,26 +681,14 @@ private fun ParticipantRowCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (participant.isLocalUser) "${participant.name} (Você)" else participant.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CinemaTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (participant.role == ParticipantRole.HOST) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = "Anfitrião",
-                            tint = CinemaAmber,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = if (participant.isLocalUser) "${participant.name} (Você)" else participant.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CinemaTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -580,23 +726,45 @@ private fun ParticipantRowCard(
 
 @Composable
 private fun RoleBadgeChip(role: ParticipantRole) {
-    val accent = when (role) {
-        ParticipantRole.HOST -> CinemaAmber
-        ParticipantRole.ADMIN -> CinemaViolet
+    val isHost = role == ParticipantRole.HOST
+    val bgColor = when (role) {
+        ParticipantRole.HOST -> CinemaViolet.copy(alpha = 0.24f)
+        ParticipantRole.ADMIN -> CinemaCoral.copy(alpha = 0.20f)
+        ParticipantRole.GUEST -> CinemaPlumSurfaceHigh
+    }
+    val textColor = when (role) {
+        ParticipantRole.HOST -> Color(0xFFE0CEFF)
+        ParticipantRole.ADMIN -> CinemaCoral
         ParticipantRole.GUEST -> CinemaTextSecondary
     }
-    Box(
+    val borderColor = when (role) {
+        ParticipantRole.HOST -> CinemaViolet.copy(alpha = 0.60f)
+        ParticipantRole.ADMIN -> CinemaCoral.copy(alpha = 0.45f)
+        ParticipantRole.GUEST -> CinemaBorderSubtle
+    }
+
+    Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        if (isHost) {
+            Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = null,
+                tint = CinemaAmber,
+                modifier = Modifier.size(13.dp)
+            )
+        }
         Text(
-            text = role.displayBadge,
+            text = if (isHost) "👑 Anfitrião" else role.displayBadge,
             style = MaterialTheme.typography.labelSmall,
-            color = accent,
-            fontWeight = FontWeight.SemiBold
+            color = textColor,
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -652,7 +820,7 @@ private fun ParticipantModerationSheetContent(
 
         PermissionSwitchRow(
             icon = Icons.Filled.Mic,
-            title = "Falar no microfone",
+            title = "Voz",
             subtitle = "Permitir usar Segurar para falar",
             checked = canSpeak,
             enabled = true,
@@ -664,7 +832,7 @@ private fun ParticipantModerationSheetContent(
 
         PermissionSwitchRow(
             icon = Icons.Filled.ChatBubbleOutline,
-            title = "Escrever na conversa",
+            title = "Conversa",
             subtitle = "Permitir enviar mensagens na sala",
             checked = canChat,
             enabled = true,
@@ -700,11 +868,10 @@ private fun ParticipantModerationSheetContent(
 
         HorizontalDivider(color = CinemaBorderMuted)
 
-        // Only Host can promote/demote Admin
         if (roomState.isLocalUserHost && participant.role != ParticipantRole.HOST) {
             val isCurrentlyAdmin = participant.role == ParticipantRole.ADMIN
             CinemaSecondaryButton(
-                text = if (isCurrentlyAdmin) "Remover Admin" else "Tornar Admin",
+                text = if (isCurrentlyAdmin) "Remover co-anfitrião" else "Tornar co-anfitrião",
                 onClick = { onToggleAdmin(!isCurrentlyAdmin) },
                 leadingIcon = Icons.Filled.AdminPanelSettings,
                 iconTint = CinemaViolet,
@@ -718,7 +885,7 @@ private fun ParticipantModerationSheetContent(
 
         Button(
             onClick = onBan,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = CinemaDanger,
                 contentColor = Color.White
@@ -735,7 +902,7 @@ private fun ParticipantModerationSheetContent(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Banir da sala",
+                text = "Remover da sala",
                 fontWeight = FontWeight.Bold
             )
         }

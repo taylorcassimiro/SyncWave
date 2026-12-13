@@ -11,24 +11,30 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,9 +50,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,23 +68,20 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.DetectedWebStream
 import com.example.data.ParticipantPermissionOverrides
-import com.example.data.ParticipantRole
 import com.example.data.RoomPermissions
 import com.example.data.RoomState
-import com.example.ui.components.CinemaRoomCodeChip
 import com.example.ui.components.FloatingPushToTalkButton
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaBorderMuted
 import com.example.ui.theme.CinemaCoral
-import com.example.ui.theme.CinemaCoralSoft
-import com.example.ui.theme.CinemaInkOnAccent
+import com.example.ui.theme.CinemaDanger
 import com.example.ui.theme.CinemaPlumBase
 import com.example.ui.theme.CinemaPlumSurface
 import com.example.ui.theme.CinemaPlumSurfaceRaised
-import com.example.ui.theme.CinemaPresenceGreen
 import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaViolet
 import com.example.viewmodel.RoomTab
 import com.example.viewmodel.SyncWaveUiState
 
@@ -104,16 +110,16 @@ private val ROOM_DESTINATIONS = listOf(
     ),
     NavDestination(
         tab = RoomTab.PRIVATE_SPACE,
-        label = "Privado",
-        selectedIcon = Icons.Filled.Forum,
-        unselectedIcon = Icons.Outlined.Forum,
+        label = "Vocês dois",
+        selectedIcon = Icons.Filled.Favorite,
+        unselectedIcon = Icons.Outlined.FavoriteBorder,
         testTag = "nav_tab_private"
     ),
     NavDestination(
         tab = RoomTab.ROOM_SETTINGS,
-        label = "Sala",
-        selectedIcon = Icons.Filled.Groups,
-        unselectedIcon = Icons.Outlined.Groups,
+        label = "Perfil & Sala",
+        selectedIcon = Icons.Filled.Tune,
+        unselectedIcon = Icons.Outlined.Tune,
         testTag = "nav_tab_room"
     )
 )
@@ -139,6 +145,7 @@ fun RoomShellScreen(
     onChatDraftChange: (String) -> Unit,
     onSendChatMessage: () -> Unit,
     onDismissChatMessage: (String) -> Unit,
+    onSendSharedReaction: (String) -> Unit,
     onBrowserUrlChanged: (String) -> Unit,
     onWebStreamDetected: (url: String, headers: Map<String, String>) -> Unit,
     onSendDetectedStream: (DetectedWebStream) -> Unit,
@@ -153,27 +160,16 @@ fun RoomShellScreen(
     onSetParticipantAdmin: (String, Boolean) -> Unit,
     onBanParticipant: (String) -> Unit,
     onUnbanParticipant: (String) -> Unit,
+    onSaveProfile: (username: String, bio: String, avatarColor: String, photoBase64: String) -> Unit,
     onPttStart: () -> Unit,
     onPttEnd: () -> Unit
 ) {
     val isInsidePrivateThread = uiState.activeTab == RoomTab.PRIVATE_SPACE &&
         uiState.activePrivateChatPartnerId != null
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
-    // Handle back from secondary tabs to Player tab (when not inside a 1-on-1 DM thread)
     BackHandler(enabled = uiState.activeTab != RoomTab.PLAYER && !isInsidePrivateThread) {
         onSelectTab(RoomTab.PLAYER)
-    }
-
-    val localRoleLabel = when (roomState.localParticipant?.role) {
-        ParticipantRole.HOST -> "Anfitrião"
-        ParticipantRole.ADMIN -> "Admin"
-        else -> if (roomState.isLocalUserHost) "Anfitrião" else "Convidado"
-    }
-
-    val presenceCountLabel = if (roomState.participants.size == 1) {
-        "1 juntos agora"
-    } else {
-        "${roomState.participants.size} juntos agora"
     }
 
     val density = LocalDensity.current
@@ -189,75 +185,137 @@ fun RoomShellScreen(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 Column {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
+                    CenterAlignedTopAppBar(
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                             containerColor = CinemaPlumSurface,
                             titleContentColor = CinemaTextPrimary
                         ),
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                // Amber room code ticket (tappable to copy)
-                                CinemaRoomCodeChip(
-                                    roomCode = roomState.roomCode,
-                                    onClick = onCopyCode
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = roomState.displayRoomName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = CinemaTextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(CinemaPresenceGreen)
-                                        )
-                                        Text(
-                                            text = "$presenceCountLabel • $localRoleLabel",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = CinemaPresenceGreen,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    if (uiState.activeTab != RoomTab.PLAYER) {
+                                        onSelectTab(RoomTab.PLAYER)
+                                    } else {
+                                        onLeaveRoom()
                                     }
-                                }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("topbar_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = if (uiState.activeTab != RoomTab.PLAYER) {
+                                        "Voltar ao player"
+                                    } else {
+                                        "Sair da sala"
+                                    },
+                                    tint = CinemaTextPrimary
+                                )
                             }
                         },
+                        title = {
+                            Text(
+                                text = if (!roomState.isPublic && roomState.roomName.isBlank()) {
+                                    "Sala Privada"
+                                } else {
+                                    roomState.displayRoomName
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CinemaTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         actions = {
-                            IconButton(
-                                onClick = onShareInvite,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("topbar_share_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Share,
-                                    contentDescription = "Compartilhar convite da sala",
-                                    tint = CinemaAmber
-                                )
-                            }
-                            IconButton(
-                                onClick = onLeaveRoom,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("topbar_leave_room_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = "Sair da sala",
-                                    tint = CinemaTextSecondary
-                                )
+                            Box {
+                                IconButton(
+                                    onClick = { showOverflowMenu = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("topbar_more_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreHoriz,
+                                        contentDescription = "Mais opções da sala",
+                                        tint = CinemaTextPrimary
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = CinemaPlumSurfaceRaised
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Copiar código (#${roomState.roomCode})",
+                                                color = CinemaAmber,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.ContentCopy,
+                                                contentDescription = null,
+                                                tint = CinemaAmber
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onCopyCode()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("Compartilhar convite", color = CinemaTextPrimary)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.Share,
+                                                contentDescription = null,
+                                                tint = CinemaCoral
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onShareInvite()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("Perfil & Sala", color = CinemaTextPrimary)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.Tune,
+                                                contentDescription = null,
+                                                tint = CinemaViolet
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onSelectTab(RoomTab.ROOM_SETTINGS)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("Sair da sala", color = CinemaDanger)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                                contentDescription = null,
+                                                tint = CinemaDanger
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onLeaveRoom()
+                                        }
+                                    )
+                                }
                             }
                         }
                     )
@@ -270,7 +328,8 @@ fun RoomShellScreen(
                         HorizontalDivider(color = CinemaBorderMuted, thickness = 1.dp)
                         NavigationBar(
                             containerColor = CinemaPlumSurface,
-                            tonalElevation = 0.dp
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars
                         ) {
                             ROOM_DESTINATIONS.forEach { dest ->
                                 val selected = uiState.activeTab == dest.tab
@@ -289,11 +348,17 @@ fun RoomShellScreen(
                                             badgeCount = unreadCount
                                         )
                                     },
-                                    label = { Text(dest.label) },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = CinemaInkOnAccent,
-                                        selectedTextColor = CinemaCoralSoft,
-                                        indicatorColor = CinemaCoral,
+                                        selectedIconColor = CinemaCoral,
+                                        selectedTextColor = CinemaCoral,
+                                        indicatorColor = CinemaCoral.copy(alpha = 0.16f),
                                         unselectedIconColor = CinemaTextMuted,
                                         unselectedTextColor = CinemaTextMuted
                                     ),
@@ -334,9 +399,9 @@ fun RoomShellScreen(
                                 },
                                 label = { Text(dest.label) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = CinemaInkOnAccent,
-                                    selectedTextColor = CinemaCoralSoft,
-                                    indicatorColor = CinemaCoral,
+                                    selectedIconColor = CinemaCoral,
+                                    selectedTextColor = CinemaCoral,
+                                    indicatorColor = CinemaCoral.copy(alpha = 0.16f),
                                     unselectedIconColor = CinemaTextMuted,
                                     unselectedTextColor = CinemaTextMuted
                                 ),
@@ -352,6 +417,7 @@ fun RoomShellScreen(
                             roomState = roomState,
                             exoPlayer = exoPlayer,
                             playback = uiState.playback,
+                            pttTelemetry = uiState.pttTelemetry,
                             videoResizeMode = uiState.videoResizeMode,
                             resizeBadgeTick = uiState.resizeBadgeTick,
                             floatingChatMessages = uiState.floatingChatMessages,
@@ -368,6 +434,9 @@ fun RoomShellScreen(
                             onChatDraftChange = onChatDraftChange,
                             onSendChatMessage = onSendChatMessage,
                             onDismissChatMessage = onDismissChatMessage,
+                            onSendQuickHeart = { onSendSharedReaction("❤️") },
+                            onPttStart = onPttStart,
+                            onPttEnd = onPttEnd,
                             applyBottomNavBarInset = !showBottomNavBar
                         )
 
@@ -384,6 +453,8 @@ fun RoomShellScreen(
 
                         RoomTab.PRIVATE_SPACE -> PrivateSpaceTabContent(
                             roomState = roomState,
+                            daysTogetherCount = uiState.daysTogetherCount,
+                            sharedReactions = uiState.sharedReactions,
                             privateChatThreads = uiState.privateChatThreads,
                             unreadCountsByChatId = uiState.unreadPrivateCountsByChatId,
                             activePartnerId = uiState.activePrivateChatPartnerId,
@@ -392,10 +463,13 @@ fun RoomShellScreen(
                             onCloseChat = onClosePrivateChat,
                             onDraftChange = onPrivateChatDraftChange,
                             onSendMessage = onSendPrivateChatMessage,
-                            onSendImageMessage = onSendPrivateImageMessage
+                            onSendImageMessage = onSendPrivateImageMessage,
+                            onSendSharedReaction = onSendSharedReaction
                         )
 
                         RoomTab.ROOM_SETTINGS -> RoomSettingsTabContent(
+                            currentUser = uiState.currentUser,
+                            isSavingProfile = uiState.isSavingProfile,
                             roomState = roomState,
                             onCopyCode = onCopyCode,
                             onShareInvite = onShareInvite,
@@ -403,38 +477,26 @@ fun RoomShellScreen(
                             onUpdateParticipantOverrides = onUpdateParticipantOverrides,
                             onSetParticipantAdmin = onSetParticipantAdmin,
                             onBanParticipant = onBanParticipant,
-                            onUnbanParticipant = onUnbanParticipant
+                            onUnbanParticipant = onUnbanParticipant,
+                            onSaveProfile = onSaveProfile
                         )
                     }
 
-                    // Floating Hold-to-Talk button (hidden inside open 1-on-1 private chat or while typing)
-                    if (!isInsidePrivateThread && !isImeVisible) {
-                        if (uiState.activeTab != RoomTab.BROWSER) {
-                            val bottomPadding = if (uiState.activeTab == RoomTab.PLAYER) 80.dp else 14.dp
+                    // Keep compact PTT accessible on the Web tab without ever floating over Player chat/send
+                    if (uiState.activeTab == RoomTab.BROWSER && !isImeVisible) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 12.dp, bottom = 12.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .background(CinemaPlumSurfaceRaised.copy(alpha = 0.90f))
+                        ) {
                             FloatingPushToTalkButton(
                                 telemetry = uiState.pttTelemetry,
                                 enabled = roomState.canLocalUserSpeak,
                                 onPressStart = onPttStart,
-                                onPressEnd = onPttEnd,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 16.dp, bottom = bottomPadding)
+                                onPressEnd = onPttEnd
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 12.dp, bottom = 12.dp)
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(CinemaPlumSurfaceRaised.copy(alpha = 0.88f))
-                            ) {
-                                FloatingPushToTalkButton(
-                                    telemetry = uiState.pttTelemetry,
-                                    enabled = roomState.canLocalUserSpeak,
-                                    onPressStart = onPttStart,
-                                    onPressEnd = onPttEnd
-                                )
-                            }
                         }
                     }
                 }
@@ -454,7 +516,7 @@ private fun DestinationNavIcon(
             badge = {
                 Badge(
                     containerColor = CinemaCoral,
-                    contentColor = CinemaInkOnAccent
+                    contentColor = CinemaTextPrimary
                 ) {
                     Text(
                         text = if (badgeCount > 9) "9+" else "$badgeCount",

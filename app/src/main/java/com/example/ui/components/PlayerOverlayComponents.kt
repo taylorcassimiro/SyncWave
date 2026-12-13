@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,11 +60,11 @@ import com.example.ui.theme.CinemaAmberSoft
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaCoralAmberBrush
-import com.example.ui.theme.CinemaInkOnAccent
 import com.example.ui.theme.CinemaPlumSurfaceRaised
 import com.example.ui.theme.CinemaPlumVoid
 import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
+import com.example.ui.theme.CinemaTextSecondary
 import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
@@ -75,7 +76,7 @@ fun VideoResizeMode.toExoPlayerResizeMode(): Int = when (this) {
 
 /**
  * Brief translucent center-top badge displaying the selected aspect ratio / resize mode
- * (e.g., "Modo: Ajustar") for 1.5 seconds whenever cycled.
+ * ("Modo: Mostrar inteiro" / "Preencher tela" / "Esticar") for 1.5 seconds whenever cycled.
  */
 @Composable
 fun ResizeModeIndicatorBadge(
@@ -102,8 +103,8 @@ fun ResizeModeIndicatorBadge(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(CinemaPlumVoid.copy(alpha = 0.84f))
-                .border(1.dp, CinemaAmber.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .background(CinemaPlumVoid.copy(alpha = 0.86f))
+                .border(1.dp, CinemaAmber.copy(alpha = 0.58f), RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 7.dp)
                 .testTag("resize_mode_badge"),
             verticalAlignment = Alignment.CenterVertically,
@@ -127,8 +128,6 @@ fun ResizeModeIndicatorBadge(
 
 /**
  * Rave-style floating chat overlay rendered on top of the video player surface.
- * Stacks up to 3 active dark plum translucent pills ("SenderName: message"),
- * fading in smoothly and automatically fading out after 6 seconds.
  */
 @Composable
 fun RaveFloatingChatOverlay(
@@ -165,7 +164,6 @@ private fun RaveFloatingMessagePill(
 
     LaunchedEffect(message.id) {
         visible = true
-        // Total visible lifetime = 6 seconds including 380ms fade-out
         delay(5_620L)
         visible = false
         delay(380L)
@@ -203,8 +201,8 @@ private fun RaveFloatingMessagePill(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(CinemaPlumVoid.copy(alpha = 0.76f))
-                .border(0.75.dp, CinemaAmber.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                .background(CinemaPlumVoid.copy(alpha = 0.78f))
+                .border(0.75.dp, CinemaAmber.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 13.dp, vertical = 8.dp)
                 .testTag("floating_chat_pill")
         ) {
@@ -218,8 +216,7 @@ private fun RaveFloatingMessagePill(
 }
 
 /**
- * Sleek Cinema room chat input bar with Coral->Amber send button.
- * Supports both inline deep plum surface style and translucent fullscreen HUD overlay style.
+ * Sleek Session Chat input bar matching Mockup #2 Right ("+ Escreva uma mensagem..." + Coral-Amber send button).
  */
 @Composable
 fun RoomChatInputBar(
@@ -231,15 +228,16 @@ fun RoomChatInputBar(
     sendTestTag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onQuickHeartClick: (() -> Unit)? = null,
     disabledPlaceholder: String = "Chat pausado para você"
 ) {
     val containerColor = if (isTranslucentHud) {
-        CinemaPlumVoid.copy(alpha = 0.80f)
+        CinemaPlumVoid.copy(alpha = 0.84f)
     } else {
         CinemaPlumSurfaceRaised
     }
     val borderColor = if (isTranslucentHud) {
-        CinemaCoral.copy(alpha = 0.36f)
+        CinemaCoral.copy(alpha = 0.42f)
     } else {
         CinemaBorderSubtle
     }
@@ -251,19 +249,38 @@ fun RoomChatInputBar(
             .clip(RoundedCornerShape(28.dp))
             .background(containerColor)
             .border(1.dp, borderColor, RoundedCornerShape(28.dp))
-            .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (onQuickHeartClick != null && enabled) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onQuickHeartClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Enviar reação rápida",
+                    tint = CinemaTextSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 40.dp),
+                .heightIn(min = 40.dp)
+                .padding(start = if (onQuickHeartClick == null) 8.dp else 2.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty() || !enabled) {
                 Text(
-                    text = if (enabled) "Mensagem na sala..." else disabledPlaceholder,
+                    text = if (enabled) "Escreva uma mensagem..." else disabledPlaceholder,
                     style = MaterialTheme.typography.bodyMedium,
                     color = CinemaTextMuted
                 )
@@ -296,7 +313,7 @@ fun RoomChatInputBar(
                     if (canSend) {
                         Modifier.background(CinemaCoralAmberBrush)
                     } else {
-                        Modifier.background(Color.White.copy(alpha = 0.08f))
+                        Modifier.background(Color.White.copy(alpha = 0.10f))
                     }
                 )
                 .clickable(enabled = canSend) { onSend() }
@@ -306,7 +323,7 @@ fun RoomChatInputBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = "Enviar mensagem",
-                tint = if (canSend) CinemaInkOnAccent else CinemaTextMuted,
+                tint = if (canSend) Color.White else CinemaTextMuted,
                 modifier = Modifier.size(19.dp)
             )
         }

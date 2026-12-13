@@ -21,13 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -38,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,7 +57,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.auth.NeonAvatarPalette
 import com.example.auth.UserProfile
 import com.example.media.ImageBase64Codec
 import com.example.ui.components.CinemaAmbientBackdrop
@@ -65,16 +64,18 @@ import com.example.ui.components.CinemaPrimaryGradientButton
 import com.example.ui.components.CinemaSecondaryButton
 import com.example.ui.components.CinemaSurfaceCard
 import com.example.ui.components.CinemaSurfaceLevel
+import com.example.ui.components.RobotAvatarState
+import com.example.ui.components.RobotColorVariant
+import com.example.ui.components.SyncWaveRobotAvatar
 import com.example.ui.components.UserAvatarCircle
 import com.example.ui.components.cinemaTextFieldColors
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
-import com.example.ui.theme.CinemaCoralAmberBrush
 import com.example.ui.theme.CinemaDanger
-import com.example.ui.theme.CinemaInkOnAccent
 import com.example.ui.theme.CinemaPlumSurfaceRaised
 import com.example.ui.theme.CinemaPlumVoid
+import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.CinemaTextSecondary
 import com.example.ui.theme.CinemaViolet
@@ -85,6 +86,7 @@ fun ProfileTabScreen(
     currentUser: UserProfile,
     isSaving: Boolean,
     onSaveProfile: (username: String, bio: String, avatarColor: String, photoBase64: String) -> Unit,
+    onOpenTutorial: () -> Unit,
     onSignOut: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
@@ -100,14 +102,18 @@ fun ProfileTabScreen(
         mutableStateOf(currentUser.bio)
     }
     var draftColor by remember(currentUser.uid, currentUser.avatarColor) {
-        mutableStateOf(currentUser.avatarColor)
+        mutableStateOf(RobotColorVariant.fromHex(currentUser.avatarColor).hex)
     }
     var draftPhotoBase64 by remember(currentUser.uid, currentUser.photoBase64) {
         mutableStateOf(currentUser.photoBase64)
     }
     var isProcessingPhoto by remember { mutableStateOf(false) }
 
-    val selectedColor = remember(draftColor) { parseAvatarColor(draftColor) }
+    val selectedVariant = remember(draftColor) { RobotColorVariant.fromHex(draftColor) }
+    val hasChanges = draftName.trim() != currentUser.username ||
+        draftBio.trim() != currentUser.bio ||
+        !draftColor.equals(currentUser.avatarColor, ignoreCase = true) ||
+        draftPhotoBase64 != currentUser.photoBase64
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -139,59 +145,88 @@ fun ProfileTabScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Seu perfil",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = CinemaTextPrimary
-                )
-                Text(
-                    text = "Personalize como você aparece na sala para quem assiste com você.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CinemaTextSecondary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Seu perfil",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Personalize seu robozinho e seus dados",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CinemaTextSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onOpenTutorial,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(CinemaPlumSurfaceRaised)
+                        .border(1.dp, CinemaBorderSubtle, CircleShape)
+                        .testTag("profile_tutorial_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = "Ver guia do SyncWave",
+                        tint = CinemaAmber
+                    )
+                }
             }
 
-            // Avatar Photo Selector Card
+            // "Avatar do robozinho" Interactive Preview Card (Matches Mockup #3 Right in Dark Plum!)
             CinemaSurfaceCard(
                 level = CinemaSurfaceLevel.Raised,
                 cornerRadius = 24.dp,
-                borderColor = selectedColor.copy(alpha = 0.42f),
-                contentPadding = PaddingValues(20.dp)
+                borderColor = selectedVariant.color.copy(alpha = 0.45f),
+                contentPadding = PaddingValues(18.dp)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Avatar do robozinho",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Personalize seu robô",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CinemaTextSecondary
+                        )
+                    }
+
                     Box(
-                        modifier = Modifier
-                            .size(114.dp)
-                            .clickable(enabled = !isProcessingPhoto) {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                            .testTag("profile_photo_picker_avatar"),
+                        modifier = Modifier.size(116.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        UserAvatarCircle(
-                            name = draftName.ifBlank { currentUser.username },
-                            avatarColorHex = draftColor,
-                            photoBase64 = draftPhotoBase64,
-                            size = 104.dp,
-                            borderWidth = 2.5.dp
+                        SyncWaveRobotAvatar(
+                            colorHex = draftColor,
+                            size = 112.dp,
+                            state = RobotAvatarState.FELIZ,
+                            showSparkles = true,
+                            seedKey = "profile_robot_$draftColor"
                         )
-
                         if (isProcessingPhoto) {
                             Box(
                                 modifier = Modifier
-                                    .size(104.dp)
+                                    .size(96.dp)
                                     .clip(CircleShape)
                                     .background(CinemaPlumVoid.copy(alpha = 0.65f)),
                                 contentAlignment = Alignment.Center
@@ -203,46 +238,71 @@ fun ProfileTabScreen(
                                 )
                             }
                         }
-
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(CinemaCoralAmberBrush)
-                                .border(2.dp, CinemaPlumSurfaceRaised, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CameraAlt,
-                                contentDescription = "Escolher foto de perfil",
-                                tint = CinemaInkOnAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = draftName.trim().ifBlank { currentUser.username },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = CinemaTextPrimary
-                        )
-                        if (currentUser.email.isNotBlank()) {
-                            Text(
-                                text = currentUser.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CinemaTextSecondary
-                            )
-                        }
-                    }
-
+                    // 5 Official Robot Color Swatches with Portuguese labels
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
+                        RobotColorVariant.entries.forEach { variant ->
+                            val isSelected = draftColor.equals(variant.hex, ignoreCase = true)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { draftColor = variant.hex }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .testTag("profile_color_${variant.hex}")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(variant.color)
+                                        .border(
+                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = "Cor selecionada",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = variant.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) variant.color else CinemaTextMuted,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = CinemaBorderSubtle.copy(alpha = 0.45f))
+
+                    // Optional custom photo picker row (preserves photo support cleanly!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        UserAvatarCircle(
+                            name = draftName.ifBlank { currentUser.username },
+                            avatarColorHex = draftColor,
+                            photoBase64 = draftPhotoBase64,
+                            size = 42.dp
+                        )
                         CinemaSecondaryButton(
-                            text = if (draftPhotoBase64.isBlank()) "Escolher foto" else "Trocar foto",
+                            text = if (draftPhotoBase64.isBlank()) "Foto opcional" else "Trocar foto",
                             onClick = {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -251,10 +311,11 @@ fun ProfileTabScreen(
                             enabled = !isProcessingPhoto,
                             leadingIcon = Icons.Filled.CameraAlt,
                             iconTint = CinemaAmber,
-                            height = 44.dp,
-                            modifier = Modifier.testTag("profile_pick_photo_button")
+                            height = 42.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("profile_pick_photo_button")
                         )
-
                         if (draftPhotoBase64.isNotBlank()) {
                             TextButton(
                                 onClick = { draftPhotoBase64 = "" },
@@ -262,39 +323,44 @@ fun ProfileTabScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.DeleteOutline,
-                                    contentDescription = null,
+                                    contentDescription = "Remover foto",
                                     tint = CinemaDanger,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Remover", color = CinemaDanger)
                             }
                         }
                     }
                 }
             }
 
-            // Profile Details Editor Card
+            // "Seu perfil" Fields Card
             CinemaSurfaceCard(
                 level = CinemaSurfaceLevel.Base,
                 cornerRadius = 24.dp,
                 contentPadding = PaddingValues(18.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Seus dados",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+
                     OutlinedTextField(
                         value = draftName,
                         onValueChange = { draftName = it.take(30) },
                         singleLine = true,
-                        label = { Text("Nome de usuário") },
+                        label = { Text("Nome") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Person,
-                                contentDescription = "Nome de usuário",
-                                tint = selectedColor
+                                contentDescription = "Nome",
+                                tint = selectedVariant.color
                             )
                         },
-                        colors = cinemaTextFieldColors(focusColor = selectedColor),
-                        shape = RoundedCornerShape(16.dp),
+                        colors = cinemaTextFieldColors(focusColor = selectedVariant.color),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("profile_username_input")
@@ -303,14 +369,14 @@ fun ProfileTabScreen(
                     OutlinedTextField(
                         value = draftBio,
                         onValueChange = { draftBio = it.take(180) },
-                        minLines = 3,
+                        minLines = 2,
                         maxLines = 4,
-                        label = { Text("Biografia") },
-                        placeholder = { Text("Seus filmes, séries ou gêneros favoritos para assistir junto...") },
+                        label = { Text("Bio") },
+                        placeholder = { Text("Amante de sci-fi e pipoca ♡") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.EditNote,
-                                contentDescription = "Biografia",
+                                contentDescription = "Bio",
                                 tint = CinemaViolet
                             )
                         },
@@ -318,66 +384,22 @@ fun ProfileTabScreen(
                             Text(
                                 text = "${draftBio.length}/180",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CinemaTextSecondary
+                                color = CinemaTextMuted
                             )
                         },
                         colors = cinemaTextFieldColors(focusColor = CinemaViolet),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("profile_bio_input")
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Cor do avatar",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = CinemaTextPrimary
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(NeonAvatarPalette.colors) { hex ->
-                                val swatchColor = parseAvatarColor(hex)
-                                val isSelected = hex == draftColor
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable { draftColor = hex }
-                                        .testTag("profile_color_$hex"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (isSelected) 38.dp else 32.dp)
-                                            .clip(CircleShape)
-                                            .background(swatchColor)
-                                            .border(
-                                                width = if (isSelected) 2.5.dp else 1.dp,
-                                                color = if (isSelected) CinemaTextPrimary else Color.Black.copy(alpha = 0.4f),
-                                                shape = CircleShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = "Cor selecionada",
-                                                tint = CinemaPlumVoid,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     CinemaPrimaryGradientButton(
-                        text = "Salvar alterações",
+                        text = if (hasChanges) "Salvar alterações" else "Salvar alterações • sem mudanças",
                         onClick = {
                             onSaveProfile(draftName, draftBio, draftColor, draftPhotoBase64)
                         },
-                        enabled = !isSaving && !isProcessingPhoto && draftName.trim().length >= 2,
+                        enabled = hasChanges && !isSaving && !isProcessingPhoto && draftName.trim().length >= 2,
                         isLoading = isSaving,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -386,14 +408,12 @@ fun ProfileTabScreen(
                 }
             }
 
-            HorizontalDivider(color = CinemaBorderSubtle.copy(alpha = 0.5f))
-
             OutlinedButton(
                 onClick = onSignOut,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, CinemaDanger.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(1.dp, CinemaDanger.copy(alpha = 0.50f)),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = CinemaDanger.copy(alpha = 0.08f),
+                    containerColor = CinemaDanger.copy(alpha = 0.10f),
                     contentColor = CinemaDanger
                 ),
                 modifier = Modifier
@@ -414,7 +434,7 @@ fun ProfileTabScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }

@@ -102,7 +102,12 @@ class LocalRoomSyncRepository : RoomSyncRepository {
             isPublic = isPublic,
             hostId = hostId,
             localUserId = hostId,
-            permissions = RoomPermissions(),
+            permissions = RoomPermissions(
+                everyoneCanPause = !isPublic,
+                everyoneCanAddMedia = !isPublic,
+                everyoneCanChat = true,
+                everyoneCanSpeak = true
+            ),
             participants = listOf(host)
         )
 

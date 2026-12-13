@@ -40,17 +40,14 @@ data class UserProfile(
 
 object NeonAvatarPalette {
     val colors: List<String> = listOf(
-        "#00E5FF", // Ciano Neon
-        "#00E676", // Esmeralda
-        "#FF2E93", // Magenta
-        "#B388FF", // Violeta
-        "#FFB300", // Âmbar
-        "#FF5252", // Coral
-        "#C6FF00", // Lima
-        "#448AFF"  // Azul Elétrico
+        "#FF7A59", // Coral
+        "#9B6BFF", // Violeta
+        "#FBBF24", // Âmbar
+        "#38BDF8", // Ciano
+        "#34D399"  // Mint
     )
 
-    const val DEFAULT_COLOR = "#00E5FF"
+    const val DEFAULT_COLOR = "#FF7A59"
 }
 
 /**
@@ -247,6 +244,26 @@ class SyncWaveAuthManager(private val context: Context) {
 
             saveLocalCache(profile)
             profile
+        }
+    }
+
+    suspend fun sendPasswordResetEmail(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase(Locale.US)
+        if (cleanEmail.length > MAX_EMAIL_LENGTH || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Digite um e-mail válido para enviarmos o link de redefinição.")
+            )
+        }
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Serviço de autenticação indisponível no momento.")
+            )
+        runCatching {
+            suspendCancellableCoroutine<Unit> { cont ->
+                firebaseAuth.sendPasswordResetEmail(cleanEmail)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+            }
         }
     }
 

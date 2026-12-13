@@ -141,12 +141,22 @@ fun OnboardingTutorialOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Boas-vindas ao SyncWave",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = CinemaAmber,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            com.example.ui.components.SyncWaveOfficialLogoMark(
+                                size = 30.dp,
+                                cornerRadius = 9.dp,
+                                showGlowRing = false
+                            )
+                            Text(
+                                text = "Boas-vindas ao SyncWave",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CinemaAmber,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         TextButton(
                             onClick = onFinish,
                             modifier = Modifier.testTag("onboarding_skip_button")

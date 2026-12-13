@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,8 +38,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,23 +71,29 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.PrivateChatMessage
 import com.example.data.RoomParticipant
 import com.example.data.RoomState
+import com.example.data.SharedReactionEvent
 import com.example.data.buildPrivateChatId
 import com.example.media.ImageBase64Codec
 import com.example.ui.components.CinemaAmbientBackdrop
+import com.example.ui.components.CinemaPresenceChip
 import com.example.ui.components.CinemaSurfaceCard
 import com.example.ui.components.CinemaSurfaceLevel
+import com.example.ui.components.CinemaSyncChip
+import com.example.ui.components.RobotColorVariant
+import com.example.ui.components.SyncWaveCoupleSofaIllustration
 import com.example.ui.components.UserAvatarCircle
 import com.example.ui.components.cinemaTextFieldColors
 import com.example.ui.theme.CinemaBorderMuted
+import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaCoralAmberBrush
 import com.example.ui.theme.CinemaCoralContainer
-import com.example.ui.theme.CinemaInkOnAccent
 import com.example.ui.theme.CinemaPlumBase
 import com.example.ui.theme.CinemaPlumSurface
 import com.example.ui.theme.CinemaPlumSurfaceRaised
@@ -96,13 +107,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Private 1-on-1 Direct Message chat tab between participants currently in the room,
- * with full text & compressed image sharing and clean keyboard IME pinning.
- */
 @Composable
 fun PrivateSpaceTabContent(
     roomState: RoomState,
+    daysTogetherCount: Int,
+    sharedReactions: List<SharedReactionEvent>,
     privateChatThreads: Map<String, List<PrivateChatMessage>>,
     unreadCountsByChatId: Map<String, Int>,
     activePartnerId: String?,
@@ -112,6 +121,7 @@ fun PrivateSpaceTabContent(
     onDraftChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     onSendImageMessage: (imageBase64: String) -> Unit,
+    onSendSharedReaction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val otherParticipants = remember(roomState.participants, roomState.localUserId) {
@@ -138,48 +148,169 @@ fun PrivateSpaceTabContent(
             modifier = modifier
         )
     } else {
-        PrivateChatListView(
-            localUserId = roomState.localUserId,
+        PrivateSpaceOverviewView(
+            roomState = roomState,
+            daysTogetherCount = daysTogetherCount,
+            sharedReactions = sharedReactions,
             otherParticipants = otherParticipants,
             privateChatThreads = privateChatThreads,
             unreadCountsByChatId = unreadCountsByChatId,
             onOpenChat = onOpenChat,
+            onSendSharedReaction = onSendSharedReaction,
             modifier = modifier
         )
     }
 }
 
 @Composable
-private fun PrivateChatListView(
-    localUserId: String,
+private fun PrivateSpaceOverviewView(
+    roomState: RoomState,
+    daysTogetherCount: Int,
+    sharedReactions: List<SharedReactionEvent>,
     otherParticipants: List<RoomParticipant>,
     privateChatThreads: Map<String, List<PrivateChatMessage>>,
     unreadCountsByChatId: Map<String, Int>,
     onOpenChat: (String) -> Unit,
+    onSendSharedReaction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val localColor = roomState.localParticipant?.avatarColor ?: RobotColorVariant.CORAL.hex
+    val primaryPartner = otherParticipants.firstOrNull()
+    val partnerColor = primaryPartner?.avatarColor ?: if (
+        localColor.equals(RobotColorVariant.VIOLETA.hex, ignoreCase = true)
+    ) {
+        RobotColorVariant.CORAL.hex
+    } else {
+        RobotColorVariant.VIOLETA.hex
+    }
+
     CinemaAmbientBackdrop(
         modifier = modifier.fillMaxSize(),
-        warmGlowAlpha = 0.12f,
-        coolGlowAlpha = 0.18f
+        warmGlowAlpha = 0.14f,
+        coolGlowAlpha = 0.16f
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .widthIn(max = 600.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Header ("Só vocês dois 🔒" / "espaço privado • sincronizado" / cyan "Sincronizado • agora")
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Só vocês dois",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Espaço privado",
+                            tint = CinemaCoral,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     Text(
-                        text = "Só vocês dois",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = CinemaTextPrimary
-                    )
-                    Text(
-                        text = "Escolha alguém da sala para conversar ou enviar fotos em particular.",
+                        text = "espaço privado • sincronizado",
                         style = MaterialTheme.typography.bodySmall,
                         color = CinemaTextSecondary
+                    )
+                    CinemaSyncChip(text = "Sincronizado • agora")
+                }
+            }
+
+            // Warm Coral -> Amber milestone pill
+            item {
+                val daysLabel = if (daysTogetherCount == 1) {
+                    "1 dia assistindo juntos ♡"
+                } else {
+                    "$daysTogetherCount dias assistindo juntos ♡"
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(CinemaCoralAmberBrush)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = daysLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Cozy couple sofa illustration card
+            item {
+                CinemaSurfaceCard(
+                    level = CinemaSurfaceLevel.Raised,
+                    cornerRadius = 24.dp,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SyncWaveCoupleSofaIllustration(
+                            leftColorHex = localColor,
+                            rightColorHex = partnerColor,
+                            height = 152.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (primaryPartner != null) {
+                            "Você e ${primaryPartner.name} — juntos agora"
+                        } else {
+                            "Esperando seu par entrar na sala"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CinemaPresenceChip(
+                            text = if (primaryPartner != null) "Presente • online" else "Você está online"
+                        )
+                    }
+                }
+            }
+
+            // "Mensagens privadas" section header
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ChatBubble,
+                        contentDescription = null,
+                        tint = CinemaCoral,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Mensagens privadas",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CinemaTextPrimary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -188,47 +319,27 @@ private fun PrivateChatListView(
                 item {
                     CinemaSurfaceCard(
                         level = CinemaSurfaceLevel.Base,
-                        cornerRadius = 22.dp,
-                        contentPadding = PaddingValues(vertical = 32.dp, horizontal = 20.dp)
+                        cornerRadius = 18.dp,
+                        borderColor = CinemaCoral.copy(alpha = 0.35f),
+                        contentPadding = PaddingValues(16.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(CinemaViolet.copy(alpha = 0.16f))
-                                    .border(1.dp, CinemaViolet.copy(alpha = 0.42f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Forum,
-                                    contentDescription = null,
-                                    tint = CinemaViolet,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Text(
-                                text = "Só você na sala por enquanto",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CinemaTextPrimary,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "Compartilhe o convite ou o código da sala para abrir conversas reservadas por aqui.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CinemaTextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        Text(
+                            text = "Ainda não há mensagens",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Quando seu par entrar na sala, toque no nome para trocar mensagens e fotos só entre vocês dois.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CinemaTextSecondary
+                        )
                     }
                 }
             } else {
                 items(otherParticipants, key = { it.id }) { partner ->
-                    val chatId = buildPrivateChatId(localUserId, partner.id)
+                    val chatId = buildPrivateChatId(roomState.localUserId, partner.id)
                     val messages = privateChatThreads[chatId].orEmpty()
                     val lastMessage = messages.lastOrNull()
                     val unreadCount = unreadCountsByChatId[chatId] ?: 0
@@ -236,7 +347,7 @@ private fun PrivateChatListView(
                     CinemaSurfaceCard(
                         level = if (unreadCount > 0) CinemaSurfaceLevel.Raised else CinemaSurfaceLevel.Base,
                         cornerRadius = 20.dp,
-                        borderColor = if (unreadCount > 0) CinemaViolet.copy(alpha = 0.65f) else null,
+                        borderColor = if (unreadCount > 0) CinemaCoral.copy(alpha = 0.65f) else CinemaBorderSubtle,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         onClick = { onOpenChat(partner.id) },
                         modifier = Modifier.testTag("private_chat_partner_${partner.id}")
@@ -250,7 +361,7 @@ private fun PrivateChatListView(
                                 name = partner.name,
                                 avatarColorHex = partner.avatarColor,
                                 photoBase64 = partner.photoBase64,
-                                size = 46.dp
+                                size = 48.dp
                             )
 
                             Column(
@@ -264,8 +375,9 @@ private fun PrivateChatListView(
                                 ) {
                                     Text(
                                         text = partner.name,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = CinemaTextPrimary,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -286,12 +398,12 @@ private fun PrivateChatListView(
                                 ) {
                                     val previewText = lastMessage?.let { msg ->
                                         val body = if (msg.type == PrivateChatMessage.TYPE_IMAGE) {
-                                            "Foto"
+                                            "Foto compartilhada"
                                         } else {
                                             msg.text
                                         }
-                                        if (msg.senderId == localUserId) "Você: $body" else body
-                                    } ?: "${partner.role.displayBadge} • Toque para conversar"
+                                        if (msg.senderId == roomState.localUserId) "Você: $body" else body
+                                    } ?: "Envie um coração ou foto para começar a conversa"
 
                                     Text(
                                         text = previewText,
@@ -314,7 +426,7 @@ private fun PrivateChatListView(
                                             Text(
                                                 text = if (unreadCount > 9) "9+" else "$unreadCount",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = CinemaInkOnAccent,
+                                                color = Color.White,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -326,8 +438,100 @@ private fun PrivateChatListView(
                 }
             }
 
+            // "Reações compartilhadas" interactive bar
             item {
-                Spacer(modifier = Modifier.height(84.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = null,
+                            tint = CinemaViolet,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Reações compartilhadas",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    CinemaSurfaceCard(
+                        level = CinemaSurfaceLevel.Base,
+                        cornerRadius = 20.dp,
+                        borderColor = CinemaViolet.copy(alpha = 0.42f),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            listOf("❤️", "🍿", "😂", "🥹", "🔥", "💜").forEach { emoji ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = CinemaPlumSurfaceRaised,
+                                    border = BorderStroke(1.dp, CinemaBorderSubtle),
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clickable { onSendSharedReaction(emoji) }
+                                        .testTag("shared_reaction_$emoji")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(text = emoji, fontSize = 20.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (sharedReactions.isEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = CinemaViolet,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Nenhuma reação ainda — reajam juntos ao filme para aparecer aqui",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CinemaTextSecondary
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                sharedReactions.take(4).forEach { reaction ->
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = CinemaPlumSurfaceRaised,
+                                        border = BorderStroke(1.dp, CinemaBorderMuted)
+                                    ) {
+                                        Text(
+                                            text = "${reaction.emoji} ${reaction.senderName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CinemaTextSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -396,7 +600,7 @@ private fun PrivateChatThreadView(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Voltar para lista de conversas",
+                            contentDescription = "Voltar",
                             tint = CinemaTextPrimary
                         )
                     }
@@ -498,7 +702,7 @@ private fun PrivateChatThreadView(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Enviar mensagem privada",
-                            tint = if (canSend) CinemaInkOnAccent else CinemaTextMuted,
+                            tint = if (canSend) Color.White else CinemaTextMuted,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -559,8 +763,8 @@ private fun PrivateChatThreadView(
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (isMine) CinemaCoral.copy(alpha = 0.52f)
-                                        else CinemaViolet.copy(alpha = 0.40f),
+                                        color = if (isMine) CinemaCoral.copy(alpha = 0.55f)
+                                        else CinemaViolet.copy(alpha = 0.42f),
                                         shape = bubbleShape
                                     )
                                     .padding(
@@ -619,7 +823,6 @@ private fun PrivateChatThreadView(
         }
     }
 
-    // Full-screen clickable image viewer dialog
     val previewBase64 = fullScreenImageBase64
     if (!previewBase64.isNullOrBlank()) {
         val fullBitmap = remember(previewBase64) {

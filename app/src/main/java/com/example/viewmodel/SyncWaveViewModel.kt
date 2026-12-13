@@ -26,6 +26,7 @@ import com.example.data.RoomMediaSource
 import com.example.data.RoomPermissions
 import com.example.data.RoomState
 import com.example.data.RoomSyncRepository
+import com.example.data.SharedReactionEvent
 import com.example.data.VideoResizeMode
 import com.example.data.VoicePacketEnvelope
 import com.example.data.buildPrivateChatId
@@ -70,7 +71,7 @@ data class SyncWaveUiState(
     val showOnboardingTutorial: Boolean = false,
     val pendingDeepLinkRoomCode: String? = null,
     val createRoomNameInput: String = "",
-    val createRoomIsPublic: Boolean = true,
+    val createRoomIsPublic: Boolean = false,
     val joinCodeInput: String = "",
     val publicRoomSearchQuery: String = "",
     val publicRooms: List<PublicRoomSummary> = emptyList(),
@@ -88,6 +89,8 @@ data class SyncWaveUiState(
     val floatingChatMessages: List<RoomChatMessage> = emptyList(),
     val sessionChatMessages: List<RoomChatMessage> = emptyList(),
     val chatDraft: String = "",
+    val sharedReactions: List<SharedReactionEvent> = emptyList(),
+    val daysTogetherCount: Int = 1,
     val privateChatThreads: Map<String, List<PrivateChatMessage>> = emptyMap(),
     val unreadPrivateCountsByChatId: Map<String, Int> = emptyMap(),
     val totalUnreadPrivateMessages: Int = 0,
@@ -137,6 +140,17 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         audioRouteMonitor.start()
         rtdbRoomClient.startObservingPublicRooms()
 
+        val nowMs = System.currentTimeMillis()
+        val firstSeenMs = onboardingPrefs.getLong("first_seen_at_ms", 0L).let { stored ->
+            if (stored <= 0L) {
+                onboardingPrefs.edit().putLong("first_seen_at_ms", nowMs).apply()
+                nowMs
+            } else {
+                stored
+            }
+        }
+        val computedDays = (((nowMs - firstSeenMs) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
+
         viewModelScope.launch {
             val restored = authManager.restoreSession()
             val shouldShowTutorial = restored != null &&
@@ -145,7 +159,8 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     isAuthChecking = false,
                     currentUser = restored,
-                    showOnboardingTutorial = shouldShowTutorial
+                    showOnboardingTutorial = shouldShowTutorial,
+                    daysTogetherCount = computedDays
                 )
             }
             if (restored != null) {
@@ -331,6 +346,31 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             authLoading = false,
                             authError = err.localizedMessage ?: err.message ?: "Não foi possível entrar."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun sendPasswordResetEmail(email: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, authError = null) }
+            authManager.sendPasswordResetEmail(email)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            snackbarMessage = "Enviamos um link de redefinição para o seu e-mail."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = err.localizedMessage ?: err.message
+                                ?: "Não foi possível enviar o e-mail de redefinição."
                         )
                     }
                 }
@@ -545,6 +585,31 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             .onFailure { err ->
                 showMessage(err.message ?: "Erro ao criar sala.")
             }
+    }
+
+    fun createQuickPrivateRoomAndGetInviteUrl(): String? {
+        if (_uiState.value.roomState == null) {
+            _uiState.update { it.copy(createRoomIsPublic = false) }
+            createRoom()
+        }
+        val code = _uiState.value.roomState?.roomCode ?: return null
+        return AppNetworkConfig.buildRoomHttpsLink(code)
+    }
+
+    fun sendSharedReaction(emoji: String) {
+        val sender = _uiState.value.currentUser?.username?.ifBlank { "Você" } ?: "Você"
+        val event = SharedReactionEvent(
+            id = "react_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(5)}",
+            emoji = emoji,
+            senderName = sender
+        )
+        _uiState.update { state ->
+            state.copy(sharedReactions = (listOf(event) + state.sharedReactions).take(12))
+        }
+        val room = _uiState.value.roomState
+        if (room != null && room.canLocalUserChat) {
+            sendChatMessage(overrideText = emoji)
+        }
     }
 
     fun joinRoom() {

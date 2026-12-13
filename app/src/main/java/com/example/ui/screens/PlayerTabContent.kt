@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.annotation.OptIn
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,62 +21,57 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,23 +80,26 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import com.example.R
+import com.example.audio.PttTelemetryState
 import com.example.data.RoomChatMessage
 import com.example.data.RoomParticipant
 import com.example.data.RoomState
 import com.example.data.VideoResizeMode
+import com.example.data.formatCleanMediaTitle
 import com.example.service.PlaybackSnapshot
 import com.example.ui.components.CinemaAmbientBackdrop
-import com.example.ui.components.CinemaPrimaryGradientButton
-import com.example.ui.components.CinemaSecondaryButton
+import com.example.ui.components.CinemaPresenceChip
 import com.example.ui.components.CinemaSurfaceCard
 import com.example.ui.components.CinemaSurfaceLevel
 import com.example.ui.components.CinemaSyncChip
-import com.example.ui.components.PulsingSpeakingDot
+import com.example.ui.components.FullWidthHoldToTalkBar
 import com.example.ui.components.RaveFloatingChatOverlay
 import com.example.ui.components.RepoParticipantsAvatarRow
 import com.example.ui.components.ResizeModeIndicatorBadge
+import com.example.ui.components.RobotAvatarState
+import com.example.ui.components.RobotColorVariant
 import com.example.ui.components.RoomChatInputBar
+import com.example.ui.components.SyncWaveRobotAvatar
 import com.example.ui.components.cinemaTextFieldColors
 import com.example.ui.components.toExoPlayerResizeMode
 import com.example.ui.theme.CinemaAmber
@@ -104,15 +107,9 @@ import com.example.ui.theme.CinemaBorderMuted
 import com.example.ui.theme.CinemaBorderSubtle
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaCoralAmberBrush
-import com.example.ui.theme.CinemaCoralContainer
-import com.example.ui.theme.CinemaDanger
-import com.example.ui.theme.CinemaInkOnAccent
-import com.example.ui.theme.CinemaPlumBase
 import com.example.ui.theme.CinemaPlumSurface
-import com.example.ui.theme.CinemaPlumSurfaceHigh
 import com.example.ui.theme.CinemaPlumSurfaceRaised
 import com.example.ui.theme.CinemaPlumVoid
-import com.example.ui.theme.CinemaPresenceGreen
 import com.example.ui.theme.CinemaStageBorderBrush
 import com.example.ui.theme.CinemaSyncCyan
 import com.example.ui.theme.CinemaTextMuted
@@ -130,6 +127,7 @@ fun PlayerTabContent(
     roomState: RoomState,
     exoPlayer: ExoPlayer?,
     playback: PlaybackSnapshot,
+    pttTelemetry: PttTelemetryState,
     videoResizeMode: VideoResizeMode,
     resizeBadgeTick: Int,
     floatingChatMessages: List<RoomChatMessage>,
@@ -146,658 +144,720 @@ fun PlayerTabContent(
     onChatDraftChange: (String) -> Unit,
     onSendChatMessage: () -> Unit,
     onDismissChatMessage: (String) -> Unit,
-    applyBottomNavBarInset: Boolean = false,
-    modifier: Modifier = Modifier
+    onSendQuickHeart: () -> Unit,
+    onPttStart: () -> Unit,
+    onPttEnd: () -> Unit,
+    applyBottomNavBarInset: Boolean = false
 ) {
-    val canPauseVideo = roomState.canLocalUserPauseVideo
-    val canAddMedia = roomState.canLocalUserAddMedia
-    val canChat = roomState.canLocalUserChat
+    var showDirectLinkDialog by remember { mutableStateOf(false) }
+    var directUrlInput by rememberSaveable { mutableStateOf("") }
+    var directTitleInput by rememberSaveable { mutableStateOf("") }
 
-    var showDirectUrlDialog by remember { mutableStateOf(false) }
-    var isDraggingSlider by remember { mutableStateOf(false) }
-    var sliderDragValue by remember { mutableFloatStateOf(0f) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPositionMs by remember { mutableFloatStateOf(0f) }
 
     val scrollState = rememberScrollState()
+    val hasMedia = roomState.mediaSource != null || playback.mediaUrl != null
+    val canControlMediaSources = roomState.canLocalUserAddMedia
+    val canPauseOrSeek = roomState.canLocalUserPauseVideo
+    val canChat = roomState.canLocalUserChat
+    val canSpeak = roomState.canLocalUserSpeak
 
-    Scaffold(
-        containerColor = CinemaPlumBase,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(CinemaPlumSurface)
-                    .imePadding()
-                    .then(
-                        if (applyBottomNavBarInset) Modifier.navigationBarsPadding()
-                        else Modifier
-                    )
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
-            ) {
-                RoomChatInputBar(
-                    value = chatDraft,
-                    onValueChange = onChatDraftChange,
-                    onSend = onSendChatMessage,
-                    isTranslucentHud = false,
-                    inputTestTag = "player_chat_input",
-                    sendTestTag = "player_chat_send_button",
-                    enabled = canChat
-                )
-            }
-        },
-        modifier = modifier.fillMaxSize()
-    ) { scaffoldPadding ->
-        CinemaAmbientBackdrop(
+    val cleanTitle = remember(roomState.mediaSource?.title, playback.mediaTitle) {
+        formatCleanMediaTitle(
+            rawTitle = roomState.mediaSource?.title ?: playback.mediaTitle,
+            fallback = "Vídeo da sessão"
+        )
+    }
+
+    val durationMs = playback.durationMs.coerceAtLeast(1L)
+    val sliderValue = if (isScrubbing) {
+        scrubPositionMs.coerceIn(0f, durationMs.toFloat())
+    } else {
+        playback.currentPositionMs.coerceIn(0L, durationMs).toFloat()
+    }
+
+    val activeSpeaker = remember(roomState.participants) {
+        roomState.participants.firstOrNull { it.isSpeaking }
+    }
+
+    // Reveal sticky compact mini-player when scrolled down into Session Chat (matches Mockup #2 Right!)
+    val showStickyMiniPlayer by remember(hasMedia) {
+        derivedStateOf { hasMedia && scrollState.value > 380 }
+    }
+
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
+    CinemaAmbientBackdrop(warmGlowAlpha = 0.16f, coolGlowAlpha = 0.13f) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(scaffoldPadding),
-            warmGlowAlpha = 0.14f,
-            coolGlowAlpha = 0.11f
+                .widthIn(max = 640.dp)
+                .imePadding()
+                .then(if (applyBottomNavBarInset) Modifier.navigationBarsPadding() else Modifier)
         ) {
+            // Sticky Mini-Player bar when scrolled into Session Chat
+            AnimatedVisibility(
+                visible = showStickyMiniPlayer,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                StickyCompactMiniPlayerBar(
+                    title = cleanTitle,
+                    durationLabel = formatMediaTimestamp(playback.durationMs),
+                    isPlaying = playback.isPlaying,
+                    canPause = canPauseOrSeek,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onOpenFullscreen = onEnterFullscreen
+                )
+            }
+
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 16:9 Cinema Stage with signature Coral->Amber border
+                // Centered glowing Cyan sync status pill (Cyan reserved exclusively for sync!)
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(CinemaPlumVoid)
-                        .border(1.5.dp, CinemaStageBorderBrush, RoundedCornerShape(22.dp))
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (playback.mediaUrl != null && exoPlayer != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    useController = false
-                                    resizeMode = videoResizeMode.toExoPlayerResizeMode()
-                                    keepScreenOn = true
-                                    player = exoPlayer
-                                }
-                            },
-                            update = { view ->
-                                view.resizeMode = videoResizeMode.toExoPlayerResizeMode()
-                                if (view.player !== exoPlayer) {
-                                    view.player = exoPlayer
-                                }
-                            },
-                            onRelease = { view ->
-                                view.player = null
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_syncwave_hero_1796928124675),
-                            contentDescription = "A tela está esperando vocês",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            CinemaCoral.copy(alpha = 0.16f),
-                                            CinemaPlumVoid.copy(alpha = 0.72f),
-                                            CinemaPlumVoid.copy(alpha = 0.92f)
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 24.dp)
-                            ) {
-                                Text(
-                                    text = "A tela está esperando vocês",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = CinemaTextPrimary,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = if (canAddMedia) {
-                                        "Escolha um filme do aparelho, cole um link ou traga direto da aba Web."
-                                    } else {
-                                        "Assim que alguém escolher a mídia, tudo começa aqui na mesma hora."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CinemaTextSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-
-                    if (playback.isBuffering) {
-                        CircularProgressIndicator(
-                            color = CinemaSyncCyan,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(38.dp)
-                        )
-                    }
-
-                    // Center-top brief aspect ratio / resize mode badge (1.5s)
-                    ResizeModeIndicatorBadge(
-                        mode = videoResizeMode,
-                        triggerTick = resizeBadgeTick,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
-                    )
-
-                    // Top-right HUD: Aspect Ratio toggle + Fullscreen button
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledIconButton(
-                            onClick = onCycleResizeMode,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = CinemaPlumVoid.copy(alpha = 0.70f),
-                                contentColor = CinemaTextPrimary
-                            ),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("inline_aspect_ratio_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AspectRatio,
-                                contentDescription = "Alternar proporção (${videoResizeMode.label})"
-                            )
-                        }
-
-                        FilledIconButton(
-                            onClick = onEnterFullscreen,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = CinemaPlumVoid.copy(alpha = 0.70f),
-                                contentColor = CinemaTextPrimary
-                            ),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("enter_fullscreen_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Fullscreen,
-                                contentDescription = "Ativar Tela Cheia"
-                            )
-                        }
-                    }
-
-                    // Speaking presence pill on video top-left (Green strictly for presence)
-                    if (roomState.participants.any { it.isSpeaking }) {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(CinemaPlumVoid.copy(alpha = 0.74f))
-                                .border(1.dp, CinemaPresenceGreen.copy(alpha = 0.55f), RoundedCornerShape(50))
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            PulsingSpeakingDot(isSpeaking = true)
-                            val speaker = roomState.participants.first { it.isSpeaking }
-                            Text(
-                                text = "${speaker.name} falando",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CinemaPresenceGreen,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    // Temporary translucent floating chat pills (auto-fade after 6s)
-                    RaveFloatingChatOverlay(
-                        messages = floatingChatMessages,
-                        onMessageExpired = onDismissChatMessage,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                    CinemaSyncChip(
+                        text = if (playback.isBuffering) "Sincronizando..." else "Em sincronia",
+                        highlighted = true
                     )
                 }
 
-                // Inline Playback Info & Permission-Gated Controls Card
-                CinemaSurfaceCard(
-                    level = CinemaSurfaceLevel.Raised,
-                    cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasMedia) {
+                    // ---- ACTIVE VIDEO STAGE (Matches Mockup #2 Left) ----
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.Black)
+                            .border(1.5.dp, CinemaStageBorderBrush, RoundedCornerShape(22.dp))
+                            .testTag("inline_video_stage")
+                    ) {
+                        if (exoPlayer != null) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        useController = false
+                                        resizeMode = videoResizeMode.toExoPlayerResizeMode()
+                                        keepScreenOn = true
+                                        player = exoPlayer
+                                    }
+                                },
+                                update = { view ->
+                                    view.resizeMode = videoResizeMode.toExoPlayerResizeMode()
+                                    if (view.player !== exoPlayer) {
+                                        view.player = exoPlayer
+                                    }
+                                },
+                                onRelease = { view ->
+                                    view.player = null
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        if (playback.isBuffering) {
+                            CircularProgressIndicator(
+                                color = CinemaSyncCyan,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(36.dp)
+                            )
+                        }
+
+                        ResizeModeIndicatorBadge(
+                            mode = videoResizeMode,
+                            triggerTick = resizeBadgeTick,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
+                        )
+
+                        // Top-right HUD: Aspect ratio + Fullscreen
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = onCycleResizeMode,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(CinemaPlumVoid.copy(alpha = 0.72f))
+                                    .border(1.dp, CinemaAmber.copy(alpha = 0.45f), CircleShape)
+                                    .testTag("inline_aspect_ratio_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AspectRatio,
+                                    contentDescription = "Alternar proporção (${videoResizeMode.label})",
+                                    tint = CinemaAmber,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onEnterFullscreen,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(CinemaPlumVoid.copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .testTag("enter_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Fullscreen,
+                                    contentDescription = "Tela cheia",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Rave-style floating chat overlay on video
+                        RaveFloatingChatOverlay(
+                            messages = floatingChatMessages,
+                            onMessageExpired = onDismissChatMessage,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                        )
+                    }
+
+                    // Side-by-side colorful robot cards reacting live to voice/pause/buffering
+                    RepoParticipantsAvatarRow(
+                        participants = roomState.participants,
+                        isMediaPaused = !playback.isPlaying,
+                        isMediaBuffering = playback.isBuffering
+                    )
+
+                    // Clean human-readable media title & duration
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val durationText = if (playback.durationMs > 0L) {
+                            " • ${formatMediaTimestamp(playback.durationMs)}"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "$cleanTitle$durationText",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        val addedBy = roomState.mediaSource?.addedByName?.takeIf { it.isNotBlank() }
+                        if (addedBy != null) {
+                            Text(
+                                text = "Escolhido por $addedBy",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CinemaTextMuted
+                            )
+                        }
+                    }
+
+                    // Playback transport controls (ONLY shown when media is loaded)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Slider(
+                            value = sliderValue,
+                            onValueChange = { value ->
+                                if (canPauseOrSeek) {
+                                    isScrubbing = true
+                                    scrubPositionMs = value
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (canPauseOrSeek) {
+                                    isScrubbing = false
+                                    onSeekTo(scrubPositionMs.toLong())
+                                }
+                            },
+                            enabled = canPauseOrSeek,
+                            valueRange = 0f..durationMs.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = CinemaAmber,
+                                activeTrackColor = CinemaCoral,
+                                inactiveTrackColor = CinemaPlumSurfaceRaised,
+                                disabledThumbColor = CinemaTextMuted,
+                                disabledActiveTrackColor = CinemaBorderSubtle
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_seek_slider")
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = roomState.mediaSource?.title ?: "A tela está esperando vocês",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = CinemaTextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = playback.errorMessage
-                                        ?: roomState.mediaSource?.let { "Escolhido por ${it.addedByName}" }
-                                        ?: "Tudo pronto para o primeiro play",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (playback.errorMessage != null) {
-                                        CinemaDanger
-                                    } else {
-                                        CinemaTextSecondary
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (playback.mediaUrl != null) {
-                                CinemaSyncChip(
-                                    text = if (playback.isBuffering) "Sincronizando" else "Em sincronia"
-                                )
-                            }
-                        }
-
-                        val duration = playback.durationMs.coerceAtLeast(1L)
-                        val currentPos = if (isDraggingSlider) {
-                            (sliderDragValue * duration).toLong()
-                        } else {
-                            playback.currentPositionMs.coerceIn(0L, duration)
-                        }
-                        val progressFraction = if (isDraggingSlider) {
-                            sliderDragValue
-                        } else {
-                            (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-                        }
-
-                        if (canPauseVideo) {
-                            // Sync timeline in Cyan
-                            Slider(
-                                value = progressFraction,
-                                onValueChange = { fraction ->
-                                    isDraggingSlider = true
-                                    sliderDragValue = fraction
-                                },
-                                onValueChangeFinished = {
-                                    isDraggingSlider = false
-                                    onSeekTo((sliderDragValue * duration).toLong())
-                                },
-                                enabled = playback.mediaUrl != null,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = CinemaSyncCyan,
-                                    activeTrackColor = CinemaSyncCyan,
-                                    inactiveTrackColor = CinemaBorderSubtle
-                                ),
-                                modifier = Modifier.testTag("playback_seek_slider")
+                            Text(
+                                text = formatMediaTimestamp(sliderValue.toLong()),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = CinemaTextSecondary
                             )
+                            Text(
+                                text = formatMediaTimestamp(playback.durationMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = CinemaTextSecondary
+                            )
+                        }
 
+                        if (canPauseOrSeek) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = formatDurationMs(currentPos),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = CinemaTextSecondary
-                                )
-                                Text(
-                                    text = formatDurationMs(playback.durationMs),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = CinemaTextSecondary
-                                )
-                            }
-
-                            // Transport Row with Larger Coral->Amber Play/Pause
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(
-                                    onClick = { onSeekRelative(-10_000L) },
-                                    enabled = playback.mediaUrl != null,
+                                // Soft Rewind pill (-10s)
+                                Box(
                                     modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .background(CinemaPlumSurfaceHigh.copy(alpha = 0.72f))
-                                        .testTag("seek_back_10s_button")
+                                        .width(74.dp)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(CinemaPlumSurfaceRaised)
+                                        .border(1.dp, CinemaCoral.copy(alpha = 0.30f), RoundedCornerShape(24.dp))
+                                        .clickable { onSeekRelative(-10_000L) }
+                                        .testTag("player_rewind_button"),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Replay10,
+                                        imageVector = Icons.Filled.FastRewind,
                                         contentDescription = "Voltar 10 segundos",
-                                        tint = if (playback.mediaUrl != null) CinemaTextPrimary else CinemaTextMuted
+                                        tint = CinemaTextPrimary,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
 
-                                val playEnabled = playback.mediaUrl != null
+                                Spacer(modifier = Modifier.width(18.dp))
+
+                                // Large Coral -> Amber circular Play/Pause hero button
                                 Box(
                                     modifier = Modifier
-                                        .size(66.dp)
+                                        .size(68.dp)
+                                        .shadow(
+                                            elevation = 14.dp,
+                                            shape = CircleShape,
+                                            ambientColor = CinemaCoral.copy(alpha = 0.55f),
+                                            spotColor = CinemaCoral.copy(alpha = 0.55f)
+                                        )
                                         .clip(CircleShape)
-                                        .then(
-                                            if (playEnabled) {
-                                                Modifier.background(CinemaCoralAmberBrush)
-                                            } else {
-                                                Modifier.background(CinemaPlumSurfaceHigh)
-                                            }
-                                        )
-                                        .border(
-                                            width = 1.5.dp,
-                                            color = if (playEnabled) Color.White.copy(alpha = 0.28f) else CinemaBorderSubtle,
-                                            shape = CircleShape
-                                        )
-                                        .alpha(if (playEnabled) 1f else 0.6f)
-                                        .clickable(enabled = playEnabled, onClick = onTogglePlayPause)
-                                        .testTag("play_pause_button"),
+                                        .background(CinemaCoralAmberBrush)
+                                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                        .clickable(onClick = onTogglePlayPause)
+                                        .testTag("player_play_pause_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                         contentDescription = if (playback.isPlaying) "Pausar" else "Reproduzir",
-                                        tint = if (playEnabled) CinemaInkOnAccent else CinemaTextMuted,
+                                        tint = Color.White,
                                         modifier = Modifier.size(34.dp)
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = { onSeekRelative(10_000L) },
-                                    enabled = playback.mediaUrl != null,
+                                Spacer(modifier = Modifier.width(18.dp))
+
+                                // Soft Forward pill (+10s)
+                                Box(
                                     modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .background(CinemaPlumSurfaceHigh.copy(alpha = 0.72f))
-                                        .testTag("seek_forward_10s_button")
+                                        .width(74.dp)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(CinemaPlumSurfaceRaised)
+                                        .border(1.dp, CinemaCoral.copy(alpha = 0.30f), RoundedCornerShape(24.dp))
+                                        .clickable { onSeekRelative(10_000L) }
+                                        .testTag("player_forward_button"),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Forward10,
+                                        imageVector = Icons.Filled.FastForward,
                                         contentDescription = "Avançar 10 segundos",
-                                        tint = if (playback.mediaUrl != null) CinemaTextPrimary else CinemaTextMuted
+                                        tint = CinemaTextPrimary,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
                             }
-                        } else if (playback.mediaUrl != null) {
-                            LinearProgressIndicator(
-                                progress = { progressFraction },
-                                color = CinemaSyncCyan,
-                                trackColor = CinemaBorderSubtle,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = formatDurationMs(currentPos),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = CinemaTextSecondary
-                                )
-                                Text(
-                                    text = formatDurationMs(playback.durationMs),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = CinemaTextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // R.E.P.O.-Style Animated Talking Avatars Row (directly below player controls)
-                RepoParticipantsAvatarRow(participants = roomState.participants)
-
-                // Permission-Gated Media Sources Card ("O que vamos assistir?")
-                if (canAddMedia) {
-                    CinemaSurfaceCard(
-                        level = CinemaSurfaceLevel.WarmHighlight,
-                        cornerRadius = 22.dp,
-                        contentPadding = PaddingValues(16.dp),
-                        modifier = Modifier.testTag("media_sources_card")
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        } else {
                             Text(
-                                text = "O que vamos assistir?",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = CinemaTextPrimary
+                                text = "O anfitrião está controlando a reprodução",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CinemaTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
                             )
-
+                        }
+                    }
+                } else {
+                    // ---- CLEAN EMPTY MEDIA STATE (Hides playback transport controls!) ----
+                    CinemaSurfaceCard(
+                        level = CinemaSurfaceLevel.Raised,
+                        cornerRadius = 24.dp,
+                        borderColor = CinemaCoral.copy(alpha = 0.36f),
+                        contentPadding = PaddingValues(20.dp),
+                        modifier = Modifier.testTag("empty_media_stage_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CinemaPrimaryGradientButton(
-                                    text = "Arquivo local",
-                                    onClick = onPickLocalFile,
-                                    leadingIcon = Icons.Filled.FolderOpen,
-                                    height = 50.dp,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("pick_local_file_button")
+                                val firstColor = roomState.participants.getOrNull(0)?.avatarColor
+                                    ?: RobotColorVariant.CORAL.hex
+                                val secondColor = roomState.participants.getOrNull(1)?.avatarColor
+                                    ?: if (firstColor.equals(RobotColorVariant.VIOLETA.hex, ignoreCase = true)) {
+                                        RobotColorVariant.CORAL.hex
+                                    } else {
+                                        RobotColorVariant.VIOLETA.hex
+                                    }
+                                SyncWaveRobotAvatar(
+                                    colorHex = firstColor,
+                                    size = 76.dp,
+                                    state = RobotAvatarState.FELIZ,
+                                    showSparkles = true,
+                                    seedKey = "empty_stage_1"
                                 )
-
-                                CinemaSecondaryButton(
-                                    text = "Link direto",
-                                    onClick = { showDirectUrlDialog = true },
-                                    leadingIcon = Icons.Filled.Link,
-                                    iconTint = CinemaAmber,
-                                    height = 50.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("direct_url_button")
+                                SyncWaveRobotAvatar(
+                                    colorHex = secondColor,
+                                    size = 76.dp,
+                                    state = RobotAvatarState.EM_SINCRONIA,
+                                    seedKey = "empty_stage_2"
                                 )
                             }
+                            Text(
+                                text = "A tela está esperando vocês",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CinemaTextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = if (canControlMediaSources) {
+                                    "Escolha um filme do celular, cole um link ou abra a Web para dar o mesmo play juntos."
+                                } else {
+                                    "Assim que o anfitrião escolher um vídeo, ele começa aqui em sincronia."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CinemaTextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
 
-                            CinemaSecondaryButton(
-                                text = "Buscar na Web",
-                                onClick = onOpenBrowserTab,
-                                leadingIcon = Icons.Filled.Language,
-                                iconTint = CinemaSyncCyan,
-                                borderColor = CinemaSyncCyan.copy(alpha = 0.35f),
-                                height = 48.dp,
+                    // Show participants strip right below empty stage so everyone sees who is present
+                    RepoParticipantsAvatarRow(
+                        participants = roomState.participants,
+                        isMediaPaused = false,
+                        isMediaBuffering = false
+                    )
+                }
+
+                // ---- "O que vamos assistir" 3 Colorful Source Pills (Permission-gated) ----
+                if (canControlMediaSources) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "O que vamos assistir",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            MediaSourceTileButton(
+                                label = "Arquivo",
+                                icon = Icons.Filled.Description,
+                                gradient = Brush.verticalGradient(
+                                    colors = listOf(CinemaCoral, CinemaAmber)
+                                ),
+                                onClick = onPickLocalFile,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("open_browser_sniffer_button")
+                                    .weight(1f)
+                                    .testTag("source_local_file_button")
+                            )
+                            MediaSourceTileButton(
+                                label = "Link",
+                                icon = Icons.Filled.Link,
+                                gradient = Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF9B6BFF), Color(0xFF6D4AE6))
+                                ),
+                                onClick = { showDirectLinkDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("source_direct_link_button")
+                            )
+                            MediaSourceTileButton(
+                                label = "Web",
+                                icon = Icons.Filled.Language,
+                                gradient = Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF47215E), Color(0xFF2B1838))
+                                ),
+                                onClick = onOpenBrowserTab,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("source_web_browser_button")
                             )
                         }
                     }
                 }
 
-                // Persistent Scrollable Session Chat Card ("Conversa da sessão")
-                SessionChatCard(
-                    messages = sessionChatMessages,
-                    participants = roomState.participants,
-                    localUserId = roomState.localUserId
-                )
+                // ---- SESSION CHAT SECTION ("Conversa da sessão" — Matches Mockup #2 Right) ----
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Conversa da sessão",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CinemaTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (activeSpeaker != null) {
+                            CinemaPresenceChip(
+                                text = "${activeSpeaker.name} falando",
+                                pulsing = true
+                            )
+                        }
+                    }
 
-                // Space so content never hides behind the floating hold-to-talk button
-                Spacer(modifier = Modifier.height(76.dp))
+                    if (sessionChatMessages.isEmpty()) {
+                        CinemaSurfaceCard(
+                            level = CinemaSurfaceLevel.Base,
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Text(
+                                text = "Preparem a pipoca! Mandem a primeira mensagem da sessão 🍿",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CinemaTextSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("session_chat_list"),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            sessionChatMessages.takeLast(60).forEach { msg ->
+                                SessionChatBubbleRow(
+                                    message = msg,
+                                    participants = roomState.participants,
+                                    localUserId = roomState.localUserId
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            // ---- PINNED BOTTOM DOCK: Chat Input + Full-width Green "Segurar para falar" ----
+            // Cleanly stacked so NOTHING ever covers chat messages or the send button!
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CinemaPlumSurface.copy(alpha = 0.96f))
+            ) {
+                HorizontalDivider(color = CinemaBorderMuted, thickness = 1.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RoomChatInputBar(
+                        value = chatDraft,
+                        onValueChange = onChatDraftChange,
+                        onSend = onSendChatMessage,
+                        isTranslucentHud = false,
+                        inputTestTag = "inline_chat_input",
+                        sendTestTag = "inline_chat_send_button",
+                        enabled = canChat,
+                        onQuickHeartClick = onSendQuickHeart
+                    )
+
+                    if (!isImeVisible) {
+                        FullWidthHoldToTalkBar(
+                            telemetry = pttTelemetry,
+                            enabled = canSpeak,
+                            onPressStart = onPttStart,
+                            onPressEnd = onPttEnd
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (showDirectUrlDialog) {
-        DirectUrlDialog(
-            onDismiss = { showDirectUrlDialog = false },
-            onConfirm = { url, title ->
-                showDirectUrlDialog = false
-                onLoadDirectUrl(url, title)
+    if (showDirectLinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showDirectLinkDialog = false },
+            containerColor = CinemaPlumSurface,
+            titleContentColor = CinemaTextPrimary,
+            textContentColor = CinemaTextSecondary,
+            title = {
+                Text(
+                    text = "Abrir vídeo por link",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = directUrlInput,
+                        onValueChange = { directUrlInput = it },
+                        label = { Text("Link do vídeo") },
+                        placeholder = { Text("https://...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaCoral),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("direct_link_url_input")
+                    )
+                    OutlinedTextField(
+                        value = directTitleInput,
+                        onValueChange = { directTitleInput = it.take(60) },
+                        label = { Text("Nome do filme (opcional)") },
+                        placeholder = { Text("Ex: Nosso filme de sexta") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = cinemaTextFieldColors(focusColor = CinemaViolet),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = directUrlInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            onLoadDirectUrl(trimmed, directTitleInput.trim().ifBlank { null })
+                            directUrlInput = ""
+                            directTitleInput = ""
+                            showDirectLinkDialog = false
+                        }
+                    }
+                ) {
+                    Text("Assistir agora", color = CinemaCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDirectLinkDialog = false }) {
+                    Text("Cancelar", color = CinemaTextMuted)
+                }
             }
         )
     }
 }
 
 @Composable
-private fun SessionChatCard(
-    messages: List<RoomChatMessage>,
-    participants: List<RoomParticipant>,
-    localUserId: String,
-    modifier: Modifier = Modifier
+private fun StickyCompactMiniPlayerBar(
+    title: String,
+    durationLabel: String,
+    isPlaying: Boolean,
+    canPause: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onOpenFullscreen: () -> Unit
 ) {
-    val listState = rememberLazyListState()
-    val participantColors = remember(participants) {
-        participants.associate { it.id to parseAvatarColor(it.avatarColor) }
-    }
-
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
-        }
-    }
-
-    CinemaSurfaceCard(
-        level = CinemaSurfaceLevel.Base,
-        cornerRadius = 22.dp,
-        contentPadding = PaddingValues(0.dp),
-        modifier = modifier.testTag("session_chat_card")
+    Surface(
+        color = CinemaPlumSurfaceRaised,
+        border = BorderStroke(1.dp, CinemaBorderSubtle),
+        shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenFullscreen)
+            .testTag("sticky_mini_player_bar")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .size(width = 48.dp, height = 34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.linearGradient(listOf(CinemaCoral.copy(alpha = 0.7f), CinemaViolet.copy(alpha = 0.75f)))
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ChatBubbleOutline,
-                        contentDescription = "Conversa da sessão",
-                        tint = CinemaCoral,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Conversa da sessão",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CinemaTextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(CinemaPlumSurfaceHigh)
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "${messages.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CinemaTextSecondary
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Movie,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
-            HorizontalDivider(color = CinemaBorderMuted)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$title • $durationLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CinemaTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                CinemaSyncChip(text = "Em sincronia")
+            }
 
-            if (messages.isEmpty()) {
+            if (canPause) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .padding(horizontal = 20.dp),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(CinemaCoralAmberBrush)
+                        .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "A conversa começa aqui. Comente a cena abaixo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CinemaTextSecondary,
-                        textAlign = TextAlign.Center
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
                     )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 230.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(messages, key = { it.id }) { msg ->
-                        val isMine = msg.senderId == localUserId
-                        val nameColor = participantColors[msg.senderId] ?: CinemaAmber
-                        val bubbleShape = RoundedCornerShape(
-                            topStart = 18.dp,
-                            topEnd = 18.dp,
-                            bottomStart = if (isMine) 18.dp else 4.dp,
-                            bottomEnd = if (isMine) 4.dp else 18.dp
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
-                        ) {
-                            Column(
-                                horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
-                                modifier = Modifier
-                                    .widthIn(max = 280.dp)
-                                    .clip(bubbleShape)
-                                    .background(
-                                        if (isMine) CinemaCoralContainer
-                                        else CinemaPlumSurfaceRaised
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isMine) CinemaCoral.copy(alpha = 0.52f)
-                                        else CinemaBorderSubtle.copy(alpha = 0.75f),
-                                        shape = bubbleShape
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                if (!isMine) {
-                                    Text(
-                                        text = msg.senderName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = nameColor,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                }
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CinemaTextPrimary
-                                )
-                                val formattedTime = formatSessionChatTime(msg.timestamp)
-                                if (formattedTime.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = formattedTime,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CinemaTextMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -805,84 +865,130 @@ private fun SessionChatCard(
 }
 
 @Composable
-private fun DirectUrlDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (url: String, title: String?) -> Unit
+private fun MediaSourceTileButton(
+    label: String,
+    icon: ImageVector,
+    gradient: Brush,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var urlInput by remember { mutableStateOf("") }
-    var titleInput by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .height(68.dp)
+            .clip(shape)
+            .background(gradient)
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = CinemaPlumSurface,
-        title = {
+@Composable
+private fun SessionChatBubbleRow(
+    message: RoomChatMessage,
+    participants: List<RoomParticipant>,
+    localUserId: String
+) {
+    val isMine = message.senderId == localUserId
+    val participant = remember(participants, message.senderId) {
+        participants.firstOrNull { it.id == message.senderId }
+    }
+    val avatarColor = participant?.avatarColor ?: if (isMine) {
+        RobotColorVariant.CORAL.hex
+    } else {
+        RobotColorVariant.VIOLETA.hex
+    }
+    val timeText = remember(message.timestamp) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SyncWaveRobotAvatar(
+            colorHex = avatarColor,
+            size = 42.dp,
+            state = if (participant?.isSpeaking == true) RobotAvatarState.FALANDO else RobotAvatarState.FELIZ,
+            speechLevel = participant?.voiceLevel ?: 0f,
+            seedKey = "chat_${message.senderId}"
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    if (isMine) {
+                        CinemaPlumSurfaceRaised
+                    } else {
+                        CinemaPlumSurface
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (isMine) {
+                        RobotColorVariant.fromHex(avatarColor).color.copy(alpha = 0.45f)
+                    } else {
+                        CinemaBorderSubtle
+                    },
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message.senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RobotColorVariant.fromHex(avatarColor).color,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinemaTextMuted
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = "Carregar link direto",
-                style = MaterialTheme.typography.titleLarge,
+                text = message.text,
+                style = MaterialTheme.typography.bodyMedium,
                 color = CinemaTextPrimary
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Cole o link direto de um vídeo ou música para assistir em sincronia na sala.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CinemaTextSecondary
-                )
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text("Link da mídia (https://...)") },
-                    singleLine = true,
-                    colors = cinemaTextFieldColors(focusColor = CinemaCoral),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("direct_url_input")
-                )
-                OutlinedTextField(
-                    value = titleInput,
-                    onValueChange = { titleInput = it },
-                    label = { Text("Título opcional") },
-                    singleLine = true,
-                    colors = cinemaTextFieldColors(focusColor = CinemaViolet),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            CinemaPrimaryGradientButton(
-                text = "Enviar para a sala",
-                onClick = { onConfirm(urlInput, titleInput.ifBlank { null }) },
-                enabled = urlInput.isNotBlank(),
-                height = 44.dp,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("confirm_direct_url_button")
-            )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = CinemaTextSecondary)
-            }
         }
-    )
+    }
 }
 
-private fun formatSessionChatTime(timestampMs: Long): String {
-    if (timestampMs <= 0L) return ""
-    val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return formatter.format(Date(timestampMs))
-}
-
-fun formatDurationMs(ms: Long): String {
-    if (ms <= 0L) return "00:00"
-    val totalSeconds = ms / 1000L
+private fun formatMediaTimestamp(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return if (hours > 0L) {
-        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
     } else {
         String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }

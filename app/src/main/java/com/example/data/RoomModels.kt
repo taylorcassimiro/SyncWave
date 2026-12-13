@@ -7,15 +7,15 @@ enum class ParticipantRole {
 
     val displayBadge: String
         get() = when (this) {
-            HOST -> "Anfitrião • Admin Master"
-            ADMIN -> "Admin"
+            HOST -> "Anfitrião"
+            ADMIN -> "Co-anfitrião"
             GUEST -> "Convidado"
         }
 }
 
 data class RoomPermissions(
-    val everyoneCanPause: Boolean = false,
-    val everyoneCanAddMedia: Boolean = false,
+    val everyoneCanPause: Boolean = true,
+    val everyoneCanAddMedia: Boolean = true,
     val everyoneCanChat: Boolean = true,
     val everyoneCanSpeak: Boolean = true
 )
@@ -93,8 +93,8 @@ data class VoicePacketEnvelope(
 )
 
 enum class VideoResizeMode(val label: String) {
-    FIT("Ajustar"),
-    ZOOM("Zoom"),
+    FIT("Mostrar inteiro"),
+    ZOOM("Preencher tela"),
     FILL("Esticar");
 
     fun next(): VideoResizeMode = when (this) {
@@ -102,6 +102,37 @@ enum class VideoResizeMode(val label: String) {
         ZOOM -> FILL
         FILL -> FIT
     }
+}
+
+data class SharedReactionEvent(
+    val id: String,
+    val emoji: String,
+    val senderName: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+fun formatCleanMediaTitle(rawTitle: String?, fallback: String = "Vídeo da sessão"): String {
+    val raw = rawTitle?.trim().orEmpty()
+    if (raw.isBlank()) return fallback
+    var cleaned = raw
+    if (cleaned.startsWith("content://", ignoreCase = true) ||
+        cleaned.startsWith("http://", ignoreCase = true) ||
+        cleaned.startsWith("https://", ignoreCase = true)
+    ) {
+        cleaned = cleaned.substringBefore("?").substringAfterLast("/")
+    }
+    cleaned = runCatching { java.net.URLDecoder.decode(cleaned, "UTF-8") }.getOrDefault(cleaned)
+    cleaned = cleaned.replace(
+        Regex("\\.(mp4|mkv|webm|mov|avi|m3u8|mpd|ts|flv|m4v)$", RegexOption.IGNORE_CASE),
+        ""
+    )
+    cleaned = cleaned.replace(Regex("[_\\.]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    if (cleaned.isBlank() || cleaned.all { it.isDigit() } || cleaned.length <= 1) {
+        return fallback
+    }
+    return cleaned.take(64)
 }
 
 data class RoomChatMessage(

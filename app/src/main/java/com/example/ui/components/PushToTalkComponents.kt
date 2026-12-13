@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,15 +53,131 @@ import androidx.compose.ui.unit.dp
 import com.example.audio.AudioRouteState
 import com.example.audio.PttTelemetryState
 import com.example.ui.theme.CinemaBorderSubtle
-import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaPlumSurfaceHigh
+import com.example.ui.theme.CinemaPlumSurfaceRaised
 import com.example.ui.theme.CinemaPlumVoid
 import com.example.ui.theme.CinemaPresenceGreen
 import com.example.ui.theme.CinemaPresenceGreenDark
 import com.example.ui.theme.CinemaSyncCyan
 import com.example.ui.theme.CinemaTextMuted
 import com.example.ui.theme.CinemaTextPrimary
-import com.example.ui.theme.CinemaTextSecondary
+import com.example.ui.theme.CinemaVoiceGreenBrush
+
+/**
+ * Full-width emerald green "Segurar para falar" pill button matching Mockup #2 Right,
+ * docked cleanly below the chat input bar without overlapping messages or the send button.
+ */
+@Composable
+fun FullWidthHoldToTalkBar(
+    telemetry: PttTelemetryState,
+    enabled: Boolean = true,
+    onPressStart: () -> Unit,
+    onPressEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentStart by rememberUpdatedState(onPressStart)
+    val currentEnd by rememberUpdatedState(onPressEnd)
+    val currentEnabled by rememberUpdatedState(enabled)
+
+    val isLive = enabled && telemetry.isTransmitting
+    val scale by animateFloatAsState(
+        targetValue = if (isLive) 1.015f + (telemetry.voiceLevel * 0.025f) else 1f,
+        animationSpec = spring(stiffness = 500f),
+        label = "full_voice_scale"
+    )
+    val shape = RoundedCornerShape(28.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .height(52.dp)
+            .then(
+                if (enabled) {
+                    Modifier.shadow(
+                        elevation = if (isLive) 14.dp else 8.dp,
+                        shape = shape,
+                        ambientColor = CinemaPresenceGreen.copy(alpha = 0.50f),
+                        spotColor = CinemaPresenceGreen.copy(alpha = 0.50f)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
+            .background(
+                if (enabled) {
+                    CinemaVoiceGreenBrush
+                } else {
+                    Brush.horizontalGradient(listOf(CinemaPlumSurfaceRaised, CinemaPlumSurfaceHigh))
+                }
+            )
+            .border(
+                width = if (isLive) 1.8.dp else 1.dp,
+                color = when {
+                    !enabled -> CinemaBorderSubtle
+                    isLive -> Color.White.copy(alpha = 0.78f)
+                    else -> Color.White.copy(alpha = 0.25f)
+                },
+                shape = shape
+            )
+            .alpha(if (enabled) 1f else 0.65f)
+            .testTag("floating_ptt_button")
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        if (!currentEnabled) {
+                            currentStart()
+                            return@detectTapGestures
+                        }
+                        currentStart()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            currentEnd()
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 18.dp)
+        ) {
+            Icon(
+                imageVector = when {
+                    !enabled -> Icons.Filled.MicOff
+                    isLive -> Icons.Filled.Mic
+                    else -> Icons.Filled.MicNone
+                },
+                contentDescription = if (enabled) "Segurar para falar" else "Voz bloqueada",
+                tint = if (enabled) Color.White else CinemaTextMuted,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = when {
+                    !enabled -> "Voz pausada pelo anfitrião"
+                    isLive -> "Falando agora..."
+                    else -> "Segurar para falar"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) Color.White else CinemaTextMuted,
+                fontWeight = FontWeight.Bold
+            )
+            if (isLive) {
+                Spacer(modifier = Modifier.width(12.dp))
+                VoiceSpectrumVisualizer(
+                    bars = telemetry.spectrumBars,
+                    barColor = Color.White,
+                    maxBarHeightDp = 16f
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun FloatingPushToTalkButton(
@@ -87,8 +205,8 @@ fun FloatingPushToTalkButton(
     val borderColor by animateColorAsState(
         targetValue = when {
             !enabled -> CinemaBorderSubtle
-            isLive -> CinemaPresenceGreen
-            else -> CinemaCoral.copy(alpha = 0.65f)
+            isLive -> Color.White
+            else -> CinemaPresenceGreen.copy(alpha = 0.65f)
         },
         animationSpec = tween(160),
         label = "voice_border"
@@ -126,40 +244,25 @@ fun FloatingPushToTalkButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            !enabled -> Color.White.copy(alpha = 0.08f)
-                            isLive -> CinemaPresenceGreenDark.copy(alpha = 0.22f)
-                            else -> CinemaCoral.copy(alpha = 0.18f)
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = when {
-                        !enabled -> Icons.Filled.MicOff
-                        isLive -> Icons.Filled.Mic
-                        else -> Icons.Filled.MicNone
-                    },
-                    contentDescription = if (enabled) "Segurar para Falar" else "Áudio bloqueado",
-                    tint = when {
-                        !enabled -> CinemaTextMuted
-                        isLive -> CinemaPresenceGreenDark
-                        else -> CinemaCoral
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
+            Icon(
+                imageVector = when {
+                    !enabled -> Icons.Filled.MicOff
+                    isLive -> Icons.Filled.Mic
+                    else -> Icons.Filled.MicNone
+                },
+                contentDescription = if (enabled) "Segurar para falar" else "Voz bloqueada",
+                tint = when {
+                    !enabled -> CinemaTextMuted
+                    isLive -> CinemaPresenceGreenDark
+                    else -> CinemaPresenceGreen
+                },
+                modifier = Modifier.size(20.dp)
+            )
             Column {
                 Text(
                     text = when {
-                        !enabled -> "Microfone pausado"
-                        isLive -> "NO AR • FALANDO"
+                        !enabled -> "Voz pausada"
+                        isLive -> "Falando agora"
                         else -> "Segurar para falar"
                     },
                     style = MaterialTheme.typography.labelLarge,
@@ -172,12 +275,6 @@ fun FloatingPushToTalkButton(
                         bars = telemetry.spectrumBars,
                         barColor = CinemaPresenceGreenDark.copy(alpha = 0.85f),
                         maxBarHeightDp = 12f
-                    )
-                } else {
-                    Text(
-                        text = if (enabled) "Voz da sala" else "Sem permissão de voz",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CinemaTextSecondary
                     )
                 }
             }
@@ -206,7 +303,7 @@ fun CompactOverlayPttButton(
 
     Box(
         modifier = modifier
-            .size(68.dp)
+            .size(64.dp)
             .alpha(if (enabled) 1f else 0.55f)
             .testTag("fullscreen_ptt_button")
             .pointerInput(Unit) {
@@ -232,23 +329,23 @@ fun CompactOverlayPttButton(
                 modifier = Modifier
                     .size(ringSize)
                     .clip(CircleShape)
-                    .background(CinemaPresenceGreen.copy(alpha = 0.30f))
+                    .background(CinemaPresenceGreen.copy(alpha = 0.32f))
             )
         }
         Box(
             modifier = Modifier
-                .size(54.dp)
+                .size(52.dp)
                 .clip(CircleShape)
                 .background(
                     if (isLive) CinemaPresenceGreen
-                    else CinemaPlumVoid.copy(alpha = 0.74f)
+                    else CinemaPlumVoid.copy(alpha = 0.78f)
                 )
                 .border(
                     width = 1.5.dp,
                     color = when {
                         !enabled -> Color.White.copy(alpha = 0.25f)
                         isLive -> Color.White
-                        else -> CinemaCoral.copy(alpha = 0.75f)
+                        else -> CinemaPresenceGreen.copy(alpha = 0.80f)
                     },
                     shape = CircleShape
                 ),
@@ -260,9 +357,9 @@ fun CompactOverlayPttButton(
                     isLive -> Icons.Filled.Mic
                     else -> Icons.Filled.MicNone
                 },
-                contentDescription = if (enabled) "Segurar para Falar em Tela Cheia" else "Áudio bloqueado",
-                tint = if (isLive) CinemaPresenceGreenDark else CinemaTextPrimary,
-                modifier = Modifier.size(24.dp)
+                contentDescription = if (enabled) "Segurar para falar" else "Voz bloqueada",
+                tint = if (isLive) CinemaPresenceGreenDark else CinemaPresenceGreen,
+                modifier = Modifier.size(23.dp)
             )
         }
     }
