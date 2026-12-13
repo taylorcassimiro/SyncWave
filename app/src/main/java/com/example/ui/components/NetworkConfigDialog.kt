@@ -66,12 +66,12 @@ fun P2pStatusCard(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Hub,
-                    contentDescription = "Sincronização P2P",
+                    contentDescription = "Conexão da sala",
                     tint = accent,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Streaming P2P em Tempo Real",
+                    text = "Sincronização da Sala",
                     style = MaterialTheme.typography.titleSmall,
                     color = accent,
                     fontWeight = FontWeight.Bold
@@ -84,10 +84,10 @@ fun P2pStatusCard(
             )
         }
 
-        val fileChannelLabel = if (p2pSession.isFileChannelOpen) "Mídia P2P: Ativa" else "Mídia P2P: Aguardando par"
-        val voiceChannelLabel = if (p2pSession.isVoiceChannelOpen) "Voz PTT: Ativa" else "Voz PTT: Aguardando par"
+        val fileChannelLabel = if (p2pSession.isFileChannelOpen) "Vídeo: Conectado" else "Vídeo: Aguardando amigos"
+        val voiceChannelLabel = if (p2pSession.isVoiceChannelOpen) "Voz: Conectada" else "Voz: Aguardando amigos"
         Text(
-            text = "Pares conectados: ${p2pSession.connectedPeersCount} • $fileChannelLabel • $voiceChannelLabel",
+            text = "Conectados: ${p2pSession.connectedPeersCount} • $fileChannelLabel • $voiceChannelLabel",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -95,14 +95,14 @@ fun P2pStatusCard(
         if (p2pSession.isHost && p2pSession.fileStreamerTelemetry.isServingUri) {
             val sentMb = formatBytesReadable(p2pSession.fileStreamerTelemetry.totalBytesSent)
             Text(
-                text = "Transmitindo sob demanda: $sentMb enviados • Fluxos ativos: ${p2pSession.fileStreamerTelemetry.activeTransfers}",
+                text = "Compartilhando arquivo na sala: $sentMb enviados",
                 style = MaterialTheme.typography.labelSmall,
                 color = SignalEmerald
             )
         } else if (!p2pSession.isHost && p2pSession.proxyState.isRunning) {
             val recvMb = formatBytesReadable(p2pSession.proxyState.totalBytesReceived)
             Text(
-                text = "Recebendo stream direto: $recvMb carregados",
+                text = "Recebendo vídeo da sala: $recvMb carregados",
                 style = MaterialTheme.typography.labelSmall,
                 color = AcousticCyan
             )

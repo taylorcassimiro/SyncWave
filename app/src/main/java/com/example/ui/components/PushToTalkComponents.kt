@@ -26,11 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothAudio
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicNone
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -51,43 +51,55 @@ import androidx.compose.ui.unit.dp
 import com.example.audio.AudioRouteState
 import com.example.audio.PttTelemetryState
 import com.example.ui.theme.AcousticCyan
+import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.SignalEmerald
 
 @Composable
 fun FloatingPushToTalkButton(
     telemetry: PttTelemetryState,
+    enabled: Boolean = true,
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currentStart by rememberUpdatedState(onPressStart)
     val currentEnd by rememberUpdatedState(onPressEnd)
+    val currentEnabled by rememberUpdatedState(enabled)
 
-    val isLive = telemetry.isTransmitting
+    val isLive = enabled && telemetry.isTransmitting
     val scale by animateFloatAsState(
         targetValue = if (isLive) 1.04f + (telemetry.voiceLevel * 0.08f) else 1f,
         animationSpec = spring(stiffness = 500f),
-        label = "ptt_scale"
+        label = "voice_scale"
     )
     val bgColor by animateColorAsState(
         targetValue = if (isLive) SignalEmerald else ObsidianSurfaceElevated,
         animationSpec = tween(160),
-        label = "ptt_bg"
+        label = "voice_bg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isLive) SignalEmerald else AcousticCyan.copy(alpha = 0.6f),
+        targetValue = when {
+            !enabled -> ObsidianOutline
+            isLive -> SignalEmerald
+            else -> AcousticCyan.copy(alpha = 0.6f)
+        },
         animationSpec = tween(160),
-        label = "ptt_border"
+        label = "voice_border"
     )
 
     Surface(
         modifier = modifier
             .scale(scale)
+            .alpha(if (enabled) 1f else 0.65f)
             .testTag("floating_ptt_button")
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
+                        if (!currentEnabled) {
+                            currentStart()
+                            return@detectTapGestures
+                        }
                         currentStart()
                         try {
                             tryAwaitRelease()
@@ -113,22 +125,37 @@ fun FloatingPushToTalkButton(
                     .size(30.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isLive) Color.Black.copy(alpha = 0.18f)
-                        else AcousticCyan.copy(alpha = 0.14f)
+                        when {
+                            !enabled -> Color.White.copy(alpha = 0.08f)
+                            isLive -> Color.Black.copy(alpha = 0.18f)
+                            else -> AcousticCyan.copy(alpha = 0.14f)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isLive) Icons.Filled.Mic else Icons.Filled.MicNone,
-                    contentDescription = "Segurar para Falar",
-                    tint = if (isLive) Color.Black else AcousticCyan,
+                    imageVector = when {
+                        !enabled -> Icons.Filled.MicOff
+                        isLive -> Icons.Filled.Mic
+                        else -> Icons.Filled.MicNone
+                    },
+                    contentDescription = if (enabled) "Segurar para Falar" else "Áudio bloqueado",
+                    tint = when {
+                        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                        isLive -> Color.Black
+                        else -> AcousticCyan
+                    },
                     modifier = Modifier.size(18.dp)
                 )
             }
 
             Column {
                 Text(
-                    text = if (isLive) "NO AR • FALANDO" else "Segurar para Falar",
+                    text = when {
+                        !enabled -> "Áudio bloqueado"
+                        isLive -> "NO AR • FALANDO"
+                        else -> "Segurar para Falar"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isLive) Color.Black else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
@@ -142,7 +169,7 @@ fun FloatingPushToTalkButton(
                     )
                 } else {
                     Text(
-                        text = "PTT • A2DP Estéreo",
+                        text = if (enabled) "Voz da sala" else "Sem permissão de voz",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -155,27 +182,34 @@ fun FloatingPushToTalkButton(
 @Composable
 fun CompactOverlayPttButton(
     telemetry: PttTelemetryState,
+    enabled: Boolean = true,
     onPressStart: () -> Unit,
     onPressEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currentStart by rememberUpdatedState(onPressStart)
     val currentEnd by rememberUpdatedState(onPressEnd)
-    val isLive = telemetry.isTransmitting
+    val currentEnabled by rememberUpdatedState(enabled)
+    val isLive = enabled && telemetry.isTransmitting
 
     val ringSize by animateDpAsState(
         targetValue = if (isLive) (58 + (telemetry.voiceLevel * 12)).dp else 54.dp,
         animationSpec = spring(stiffness = 600f),
-        label = "compact_ptt_size"
+        label = "compact_voice_size"
     )
 
     Box(
         modifier = modifier
             .size(68.dp)
+            .alpha(if (enabled) 1f else 0.55f)
             .testTag("fullscreen_ptt_button")
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
+                        if (!currentEnabled) {
+                            currentStart()
+                            return@detectTapGestures
+                        }
                         currentStart()
                         try {
                             tryAwaitRelease()
@@ -205,14 +239,22 @@ fun CompactOverlayPttButton(
                 )
                 .border(
                     width = 1.5.dp,
-                    color = if (isLive) Color.White else SignalEmerald.copy(alpha = 0.75f),
+                    color = when {
+                        !enabled -> Color.White.copy(alpha = 0.28f)
+                        isLive -> Color.White
+                        else -> SignalEmerald.copy(alpha = 0.75f)
+                    },
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (isLive) Icons.Filled.Mic else Icons.Filled.MicNone,
-                contentDescription = "Segurar para Falar em Tela Cheia",
+                imageVector = when {
+                    !enabled -> Icons.Filled.MicOff
+                    isLive -> Icons.Filled.Mic
+                    else -> Icons.Filled.MicNone
+                },
+                contentDescription = if (enabled) "Segurar para Falar em Tela Cheia" else "Áudio bloqueado",
                 tint = if (isLive) Color.Black else Color.White,
                 modifier = Modifier.size(24.dp)
             )
@@ -306,38 +348,18 @@ fun AudioHiFiStatusPill(
             .border(1.dp, SignalEmerald.copy(alpha = 0.35f), RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = if (routeState.isBluetoothA2dp) Icons.Filled.BluetoothAudio else Icons.Filled.Headphones,
-            contentDescription = "Rota de Áudio A2DP",
+            contentDescription = "Saída de áudio",
             tint = SignalEmerald,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
         Text(
-            text = "USAGE_MEDIA • ${routeState.sampleRateLabel}",
+            text = if (routeState.isBluetoothA2dp) "Bluetooth Estéreo" else "Áudio Estéreo",
             style = MaterialTheme.typography.labelSmall,
             color = SignalEmerald
         )
-        if (routeState.isHfpBlocked) {
-            Icon(
-                imageVector = Icons.Filled.VerifiedUser,
-                contentDescription = "Sem queda para HFP",
-                tint = AcousticCyan,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = "Sem HFP",
-                style = MaterialTheme.typography.labelSmall,
-                color = AcousticCyan
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Filled.GraphicEq,
-                contentDescription = "Modo de áudio",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
-            )
-        }
     }
 }

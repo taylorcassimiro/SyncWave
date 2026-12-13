@@ -63,7 +63,8 @@ object P2pProtocol {
             val fileSize: Long,
             val isP2pLocal: Boolean,
             val addedByName: String,
-            val senderId: String
+            val senderId: String,
+            val headers: Map<String, String> = emptyMap()
         ) : SyncCommand()
 
         data class BanUser(val targetUserId: String, val targetName: String, val senderId: String) : SyncCommand()
@@ -259,15 +260,22 @@ object P2pProtocol {
                 .put("timestamp", command.timestampMs)
                 .put("senderId", command.senderId)
 
-            is SyncCommand.ChangeMedia -> obj
-                .put("type", "CHANGE_MEDIA")
-                .put("url", command.url)
-                .put("title", command.title)
-                .put("mimeType", command.mimeType)
-                .put("fileSize", command.fileSize)
-                .put("isP2pLocal", command.isP2pLocal)
-                .put("addedByName", command.addedByName)
-                .put("senderId", command.senderId)
+            is SyncCommand.ChangeMedia -> {
+                obj
+                    .put("type", "CHANGE_MEDIA")
+                    .put("url", command.url)
+                    .put("title", command.title)
+                    .put("mimeType", command.mimeType)
+                    .put("fileSize", command.fileSize)
+                    .put("isP2pLocal", command.isP2pLocal)
+                    .put("addedByName", command.addedByName)
+                    .put("senderId", command.senderId)
+                if (command.headers.isNotEmpty()) {
+                    val headersObj = JSONObject()
+                    command.headers.forEach { (k, v) -> headersObj.put(k, v) }
+                    obj.put("headers", headersObj)
+                }
+            }
 
             is SyncCommand.BanUser -> obj
                 .put("type", "BAN_USER")
@@ -318,15 +326,28 @@ object P2pProtocol {
                     senderId = obj.optString("senderId")
                 )
 
-                "CHANGE_MEDIA" -> SyncCommand.ChangeMedia(
-                    url = obj.optString("url"),
-                    title = obj.optString("title", "Mídia Sincronizada"),
-                    mimeType = obj.optString("mimeType", "video/mp4"),
-                    fileSize = obj.optLong("fileSize", -1L),
-                    isP2pLocal = obj.optBoolean("isP2pLocal", false),
-                    addedByName = obj.optString("addedByName", "Participante"),
-                    senderId = obj.optString("senderId")
-                )
+                "CHANGE_MEDIA" -> {
+                    val headersMap = mutableMapOf<String, String>()
+                    val headersObj = obj.optJSONObject("headers")
+                    if (headersObj != null) {
+                        val keys = headersObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = headersObj.optString(k)
+                            if (v.isNotBlank()) headersMap[k] = v
+                        }
+                    }
+                    SyncCommand.ChangeMedia(
+                        url = obj.optString("url"),
+                        title = obj.optString("title", "Mídia Sincronizada"),
+                        mimeType = obj.optString("mimeType", "video/mp4"),
+                        fileSize = obj.optLong("fileSize", -1L),
+                        isP2pLocal = obj.optBoolean("isP2pLocal", false),
+                        addedByName = obj.optString("addedByName", "Participante"),
+                        senderId = obj.optString("senderId"),
+                        headers = headersMap
+                    )
+                }
 
                 "BAN_USER" -> SyncCommand.BanUser(
                     targetUserId = obj.getString("targetUserId"),

@@ -53,10 +53,27 @@ class WebRtcFileStreamer(private val context: Context) {
     fun setLocalFile(uri: Uri, fileName: String, mimeType: String, fileSize: Long, addedByName: String) {
         cancelAllTransfers()
         activeUri = uri
+        val lowerName = fileName.lowercase(java.util.Locale.US)
+        val normalizedMime = when {
+            lowerName.endsWith(".mkv") || lowerName.endsWith(".mka") || lowerName.endsWith(".mks") ->
+                "video/x-matroska"
+            mimeType.equals("video/matroska", ignoreCase = true) ||
+                mimeType.equals("application/x-matroska", ignoreCase = true) ->
+                "video/x-matroska"
+            mimeType.isBlank() -> "video/mp4"
+            else -> mimeType
+        }
+        val resolvedSize = if (fileSize > 0L) {
+            fileSize
+        } else {
+            runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+            }.getOrDefault(-1L)
+        }
         activeMeta = P2pProtocol.FileMeta(
             fileName = fileName,
-            mimeType = mimeType,
-            fileSize = fileSize,
+            mimeType = normalizedMime,
+            fileSize = resolvedSize,
             addedByName = addedByName
         )
         bytesSentCounter.set(0L)
@@ -64,7 +81,7 @@ class WebRtcFileStreamer(private val context: Context) {
         _telemetry.value = FileStreamerTelemetry(
             isServingUri = true,
             fileName = fileName,
-            fileSizeBytes = fileSize
+            fileSizeBytes = resolvedSize
         )
     }
 

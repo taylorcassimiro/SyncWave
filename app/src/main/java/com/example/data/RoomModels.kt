@@ -2,13 +2,41 @@ package com.example.data
 
 enum class ParticipantRole {
     HOST,
-    GUEST
+    ADMIN,
+    GUEST;
+
+    val displayBadge: String
+        get() = when (this) {
+            HOST -> "Anfitrião • Admin Master"
+            ADMIN -> "Admin"
+            GUEST -> "Convidado"
+        }
 }
+
+data class RoomPermissions(
+    val everyoneCanPause: Boolean = false,
+    val everyoneCanAddMedia: Boolean = false,
+    val everyoneCanChat: Boolean = true,
+    val everyoneCanSpeak: Boolean = true
+)
+
+/**
+ * Individual per-participant permission overrides.
+ * A null field inherits the room's general permission (or true for Admins).
+ */
+data class ParticipantPermissionOverrides(
+    val canSpeak: Boolean? = null,
+    val canChat: Boolean? = null,
+    val canAddMedia: Boolean? = null,
+    val canPauseVideo: Boolean? = null
+)
 
 data class RoomParticipant(
     val id: String,
     val name: String,
-    val role: ParticipantRole,
+    val avatarColor: String = "#00E5FF",
+    val role: ParticipantRole = ParticipantRole.GUEST,
+    val permissions: ParticipantPermissionOverrides = ParticipantPermissionOverrides(),
     val isSpeaking: Boolean = false,
     val voiceLevel: Float = 0f,
     val isLocalUser: Boolean = false,
@@ -19,6 +47,15 @@ data class BannedUser(
     val id: String,
     val name: String,
     val bannedAtMs: Long = System.currentTimeMillis()
+)
+
+data class PublicRoomSummary(
+    val roomCode: String,
+    val roomName: String,
+    val hostId: String,
+    val hostName: String,
+    val participantCount: Int = 1,
+    val createdAtMs: Long = System.currentTimeMillis()
 )
 
 enum class MediaSourceType {
@@ -33,13 +70,16 @@ data class RoomMediaSource(
     val title: String,
     val type: MediaSourceType,
     val mimeType: String = "video/mp4",
-    val addedByName: String
+    val addedByName: String,
+    val headers: Map<String, String> = emptyMap()
 )
 
 data class DetectedWebStream(
     val url: String,
     val title: String,
     val extension: String,
+    val mimeType: String? = null,
+    val headers: Map<String, String> = emptyMap(),
     val detectedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -51,38 +91,110 @@ data class VoicePacketEnvelope(
     val timestampMs: Long = System.currentTimeMillis()
 )
 
-data class RoomSyncEvent(
+enum class VideoResizeMode(val label: String) {
+    FIT("Ajustar"),
+    ZOOM("Zoom"),
+    FILL("Esticar");
+
+    fun next(): VideoResizeMode = when (this) {
+        FIT -> ZOOM
+        ZOOM -> FILL
+        FILL -> FIT
+    }
+}
+
+data class RoomChatMessage(
     val id: String,
-    val message: String,
-    val timestampLabel: String
+    val senderId: String,
+    val senderName: String,
+    val text: String,
+    val timestamp: Long
 )
 
-data class PrivateNote(
+data class PrivateChatMessage(
     val id: String,
+    val chatId: String,
+    val senderId: String,
+    val senderName: String,
     val text: String,
-    val timestampLabel: String
+    val timestamp: Long
 )
+
+fun buildPrivateChatId(uid1: String, uid2: String): String {
+    return listOf(uid1, uid2).sorted().joinToString("_")
+}
 
 data class RoomState(
     val roomCode: String,
+    val roomName: String = "",
+    val isPublic: Boolean = false,
     val hostId: String,
     val localUserId: String,
-    val allowGuestMediaControl: Boolean = false,
+    val permissions: RoomPermissions = RoomPermissions(),
     val mediaSource: RoomMediaSource? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val lastSyncTimestampMs: Long = System.currentTimeMillis(),
     val participants: List<RoomParticipant> = emptyList(),
     val bannedUserIds: Set<String> = emptySet(),
-    val bannedUsers: List<BannedUser> = emptyList(),
-    val syncEvents: List<RoomSyncEvent> = emptyList()
+    val bannedUsers: List<BannedUser> = emptyList()
 ) {
-    val isLocalUserHost: Boolean
-        get() = localUserId == hostId
-
-    val canLocalUserControlMedia: Boolean
-        get() = isLocalUserHost || allowGuestMediaControl
+    val displayRoomName: String
+        get() = roomName.ifBlank { "Sala #$roomCode" }
 
     val localParticipant: RoomParticipant?
         get() = participants.firstOrNull { it.id == localUserId }
+
+    val isLocalUserHost: Boolean
+        get() = localUserId == hostId || localParticipant?.role == ParticipantRole.HOST
+
+    val isLocalUserAdmin: Boolean
+        get() = localParticipant?.role == ParticipantRole.ADMIN
+
+    val canLocalUserModerate: Boolean
+        get() = isLocalUserHost || isLocalUserAdmin
+
+    fun canParticipantPauseVideo(participant: RoomParticipant): Boolean {
+        if (participant.role == ParticipantRole.HOST || participant.id == hostId) return true
+        return participant.permissions.canPauseVideo
+            ?: (participant.role == ParticipantRole.ADMIN || permissions.everyoneCanPause)
+    }
+
+    fun canParticipantAddMedia(participant: RoomParticipant): Boolean {
+        if (participant.role == ParticipantRole.HOST || participant.id == hostId) return true
+        return participant.permissions.canAddMedia
+            ?: (participant.role == ParticipantRole.ADMIN || permissions.everyoneCanAddMedia)
+    }
+
+    fun canParticipantChat(participant: RoomParticipant): Boolean {
+        if (participant.role == ParticipantRole.HOST || participant.id == hostId) return true
+        return participant.permissions.canChat
+            ?: (participant.role == ParticipantRole.ADMIN || permissions.everyoneCanChat)
+    }
+
+    fun canParticipantSpeak(participant: RoomParticipant): Boolean {
+        if (participant.role == ParticipantRole.HOST || participant.id == hostId) return true
+        return participant.permissions.canSpeak
+            ?: (participant.role == ParticipantRole.ADMIN || permissions.everyoneCanSpeak)
+    }
+
+    val canLocalUserPauseVideo: Boolean
+        get() = localParticipant?.let { canParticipantPauseVideo(it) } ?: isLocalUserHost
+
+    val canLocalUserAddMedia: Boolean
+        get() = localParticipant?.let { canParticipantAddMedia(it) } ?: isLocalUserHost
+
+    val canLocalUserChat: Boolean
+        get() = localParticipant?.let { canParticipantChat(it) } ?: permissions.everyoneCanChat
+
+    val canLocalUserSpeak: Boolean
+        get() = localParticipant?.let { canParticipantSpeak(it) } ?: permissions.everyoneCanSpeak
+
+    fun canLocalUserModerateTarget(target: RoomParticipant): Boolean {
+        if (target.id == hostId || target.role == ParticipantRole.HOST) return false
+        if (target.id == localUserId) return false
+        if (isLocalUserHost) return true
+        if (isLocalUserAdmin && target.role == ParticipantRole.GUEST) return true
+        return false
+    }
 }

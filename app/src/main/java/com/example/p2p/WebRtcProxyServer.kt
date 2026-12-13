@@ -58,27 +58,60 @@ class WebRtcProxyServer(
     private var currentMeta: P2pProtocol.FileMeta? = null
 
     @Volatile
-    private var sessionToken: String = ""
+    private var expectedPath: String = ""
 
     private val _state = MutableStateFlow(WebRtcProxyState())
     val state: StateFlow<WebRtcProxyState> = _state.asStateFlow()
 
     fun configureMedia(meta: P2pProtocol.FileMeta): String {
-        currentMeta = meta
-        sessionToken = UUID.randomUUID().toString().replace("-", "").take(16)
+        val normalizedMime = resolveServedMimeType(meta.fileName, meta.mimeType)
+        val normalizedMeta = meta.copy(mimeType = normalizedMime)
+        currentMeta = normalizedMeta
+        val token = UUID.randomUUID().toString().replace("-", "").take(16)
+        val suffix = extensionSuffix(meta.fileName, normalizedMime)
+        expectedPath = "/p2p/$token$suffix"
         bytesReceivedCounter.set(0L)
         ensureStarted()
 
         val port = serverSocket?.localPort ?: 0
-        val url = "http://127.0.0.1:$port/p2p/$sessionToken"
+        val url = "http://127.0.0.1:$port$expectedPath"
         _state.value = WebRtcProxyState(
             isRunning = port > 0,
             proxyUrl = url,
-            fileName = meta.fileName,
-            fileSizeBytes = meta.fileSize,
+            fileName = normalizedMeta.fileName,
+            fileSizeBytes = normalizedMeta.fileSize,
             totalBytesReceived = 0L
         )
         return url
+    }
+
+    private fun resolveServedMimeType(fileName: String, mimeType: String): String {
+        val lower = fileName.lowercase(Locale.US)
+        return when {
+            lower.endsWith(".mkv") || lower.endsWith(".mka") || lower.endsWith(".mks") ->
+                "video/x-matroska"
+            mimeType.equals("video/matroska", ignoreCase = true) ||
+                mimeType.equals("application/x-matroska", ignoreCase = true) ->
+                "video/x-matroska"
+            lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".flac") -> "audio/flac"
+            mimeType.isBlank() || mimeType.equals("application/octet-stream", ignoreCase = true) ->
+                "video/mp4"
+            else -> mimeType
+        }
+    }
+
+    private fun extensionSuffix(fileName: String, mimeType: String): String {
+        val lower = fileName.lowercase(Locale.US)
+        return when {
+            lower.endsWith(".mkv") || mimeType.equals("video/x-matroska", ignoreCase = true) -> ".mkv"
+            lower.endsWith(".mp4") -> ".mp4"
+            lower.endsWith(".webm") -> ".webm"
+            lower.endsWith(".mp3") -> ".mp3"
+            lower.endsWith(".flac") -> ".flac"
+            else -> ""
+        }
     }
 
     fun onBinaryChunkReceived(packet: P2pProtocol.FileChunkPacket) {
@@ -151,7 +184,7 @@ class WebRtcProxyServer(
                 }
 
                 val meta = currentMeta
-                if (meta == null || path != "/p2p/$sessionToken" || meta.fileSize <= 0L) {
+                if (meta == null || expectedPath.isBlank() || path != expectedPath || meta.fileSize <= 0L) {
                     writeSimpleResponse(output, "404 Not Found")
                     return
                 }

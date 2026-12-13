@@ -10,21 +10,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,13 +49,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.data.DetectedWebStream
+import com.example.data.ParticipantPermissionOverrides
+import com.example.data.ParticipantRole
+import com.example.data.RoomPermissions
 import com.example.data.RoomState
 import com.example.ui.components.FloatingPushToTalkButton
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ObsidianBackground
-import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SignalEmerald
@@ -87,8 +92,8 @@ private val ROOM_DESTINATIONS = listOf(
     NavDestination(
         tab = RoomTab.PRIVATE_SPACE,
         label = "Privado",
-        selectedIcon = Icons.Filled.VisibilityOff,
-        unselectedIcon = Icons.Outlined.VisibilityOff,
+        selectedIcon = Icons.Filled.Forum,
+        unselectedIcon = Icons.Outlined.Forum,
         testTag = "nav_tab_private"
     ),
     NavDestination(
@@ -116,24 +121,39 @@ fun RoomShellScreen(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekRelative: (Long) -> Unit,
+    onCycleResizeMode: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    onChatDraftChange: (String) -> Unit,
+    onSendChatMessage: () -> Unit,
+    onDismissChatMessage: (String) -> Unit,
     onBrowserUrlChanged: (String) -> Unit,
-    onWebStreamDetected: (String) -> Unit,
+    onWebStreamDetected: (url: String, headers: Map<String, String>) -> Unit,
+    onSendDetectedStream: (DetectedWebStream) -> Unit,
     onClearDetectedStreams: () -> Unit,
-    onPrivateDraftChange: (String) -> Unit,
-    onSavePrivateNote: () -> Unit,
-    onDeletePrivateNote: (String) -> Unit,
-    onAllowGuestControlChanged: (Boolean) -> Unit,
-    onAddGuestParticipant: (String) -> Unit,
+    onOpenPrivateChat: (String) -> Unit,
+    onClosePrivateChat: () -> Unit,
+    onPrivateChatDraftChange: (String) -> Unit,
+    onSendPrivateChatMessage: () -> Unit,
+    onUpdateRoomPermissions: (RoomPermissions) -> Unit,
+    onUpdateParticipantOverrides: (String, ParticipantPermissionOverrides) -> Unit,
+    onSetParticipantAdmin: (String, Boolean) -> Unit,
     onBanParticipant: (String) -> Unit,
     onUnbanParticipant: (String) -> Unit,
-    onToggleParticipantSpeaking: (String) -> Unit,
     onPttStart: () -> Unit,
     onPttEnd: () -> Unit
 ) {
-    // Handle back from secondary tabs to Player tab
-    BackHandler(enabled = uiState.activeTab != RoomTab.PLAYER) {
+    val isInsidePrivateThread = uiState.activeTab == RoomTab.PRIVATE_SPACE &&
+        uiState.activePrivateChatPartnerId != null
+
+    // Handle back from secondary tabs to Player tab (when not inside a 1-on-1 DM thread)
+    BackHandler(enabled = uiState.activeTab != RoomTab.PLAYER && !isInsidePrivateThread) {
         onSelectTab(RoomTab.PLAYER)
+    }
+
+    val localRoleLabel = when (roomState.localParticipant?.role) {
+        ParticipantRole.HOST -> "Anfitrião"
+        ParticipantRole.ADMIN -> "Admin"
+        else -> if (roomState.isLocalUserHost) "Anfitrião" else "Convidado"
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -169,14 +189,16 @@ fun RoomShellScreen(
                             }
                             Column {
                                 Text(
-                                    text = "SyncWave",
+                                    text = roomState.displayRoomName,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${roomState.participants.size} na sala • ${if (roomState.isLocalUserHost) "Anfitrião" else "Convidado"}",
+                                    text = "${roomState.participants.size} na sala • $localRoleLabel",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (roomState.isLocalUserHost) SignalEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (roomState.canLocalUserModerate) SignalEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -190,7 +212,7 @@ fun RoomShellScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Share,
-                                contentDescription = "Compartilhar convite da sala",
+                                contentDescription = "Compartilhar link da sala",
                                 tint = AcousticCyan
                             )
                         }
@@ -217,13 +239,19 @@ fun RoomShellScreen(
                     ) {
                         ROOM_DESTINATIONS.forEach { dest ->
                             val selected = uiState.activeTab == dest.tab
+                            val unreadCount = if (dest.tab == RoomTab.PRIVATE_SPACE) {
+                                uiState.totalUnreadPrivateMessages
+                            } else {
+                                0
+                            }
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { onSelectTab(dest.tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
+                                    DestinationNavIcon(
+                                        icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        label = dest.label,
+                                        badgeCount = unreadCount
                                     )
                                 },
                                 label = { Text(dest.label) },
@@ -253,13 +281,19 @@ fun RoomShellScreen(
                     ) {
                         ROOM_DESTINATIONS.forEach { dest ->
                             val selected = uiState.activeTab == dest.tab
+                            val unreadCount = if (dest.tab == RoomTab.PRIVATE_SPACE) {
+                                uiState.totalUnreadPrivateMessages
+                            } else {
+                                0
+                            }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { onSelectTab(dest.tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
+                                    DestinationNavIcon(
+                                        icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        label = dest.label,
+                                        badgeCount = unreadCount
                                     )
                                 },
                                 label = { Text(dest.label) },
@@ -280,82 +314,115 @@ fun RoomShellScreen(
                             roomState = roomState,
                             exoPlayer = exoPlayer,
                             playback = uiState.playback,
-                            localServer = uiState.localServer,
-                            p2pSession = uiState.p2pSession,
-                            audioRoute = uiState.audioRoute,
+                            videoResizeMode = uiState.videoResizeMode,
+                            resizeBadgeTick = uiState.resizeBadgeTick,
+                            floatingChatMessages = uiState.floatingChatMessages,
+                            sessionChatMessages = uiState.sessionChatMessages,
+                            chatDraft = uiState.chatDraft,
                             onPickLocalFile = onPickLocalFile,
                             onLoadDirectUrl = onLoadDirectUrl,
                             onOpenBrowserTab = { onSelectTab(RoomTab.BROWSER) },
                             onTogglePlayPause = onTogglePlayPause,
                             onSeekTo = onSeekTo,
                             onSeekRelative = onSeekRelative,
-                            onEnterFullscreen = onEnterFullscreen
+                            onCycleResizeMode = onCycleResizeMode,
+                            onEnterFullscreen = onEnterFullscreen,
+                            onChatDraftChange = onChatDraftChange,
+                            onSendChatMessage = onSendChatMessage,
+                            onDismissChatMessage = onDismissChatMessage
                         )
 
                         RoomTab.BROWSER -> WebBrowserTabContent(
                             initialUrl = uiState.browserCurrentUrl,
                             detectedStreams = uiState.detectedStreams,
-                            canControlMedia = roomState.canLocalUserControlMedia,
+                            canControlMedia = roomState.canLocalUserAddMedia,
                             isHost = roomState.isLocalUserHost,
                             onUrlChanged = onBrowserUrlChanged,
                             onStreamDetected = onWebStreamDetected,
-                            onSendStreamToRoom = { url, title -> onLoadDirectUrl(url, title) },
+                            onSendStreamToRoom = onSendDetectedStream,
                             onClearDetectedStreams = onClearDetectedStreams
                         )
 
                         RoomTab.PRIVATE_SPACE -> PrivateSpaceTabContent(
-                            isHost = roomState.isLocalUserHost,
-                            playback = uiState.playback,
-                            canControlMedia = roomState.canLocalUserControlMedia,
-                            notes = uiState.privateNotes,
-                            draftText = uiState.privateNoteDraft,
-                            onDraftChange = onPrivateDraftChange,
-                            onSaveNote = onSavePrivateNote,
-                            onDeleteNote = onDeletePrivateNote,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onReturnToFullscreen = onEnterFullscreen
+                            roomState = roomState,
+                            privateChatThreads = uiState.privateChatThreads,
+                            unreadCountsByChatId = uiState.unreadPrivateCountsByChatId,
+                            activePartnerId = uiState.activePrivateChatPartnerId,
+                            draftMessage = uiState.privateChatDraft,
+                            onOpenChat = onOpenPrivateChat,
+                            onCloseChat = onClosePrivateChat,
+                            onDraftChange = onPrivateChatDraftChange,
+                            onSendMessage = onSendPrivateChatMessage
                         )
 
                         RoomTab.ROOM_SETTINGS -> RoomSettingsTabContent(
                             roomState = roomState,
                             onCopyCode = onCopyCode,
                             onShareInvite = onShareInvite,
-                            onAllowGuestControlChanged = onAllowGuestControlChanged,
-                            onAddGuestParticipant = onAddGuestParticipant,
+                            onUpdateRoomPermissions = onUpdateRoomPermissions,
+                            onUpdateParticipantOverrides = onUpdateParticipantOverrides,
+                            onSetParticipantAdmin = onSetParticipantAdmin,
                             onBanParticipant = onBanParticipant,
-                            onUnbanParticipant = onUnbanParticipant,
-                            onToggleParticipantSpeaking = onToggleParticipantSpeaking
+                            onUnbanParticipant = onUnbanParticipant
                         )
                     }
 
-                    // Floating Push-to-Talk button (Hold to Talk) — stays available across tabs
-                    if (uiState.activeTab != RoomTab.BROWSER) {
-                        FloatingPushToTalkButton(
-                            telemetry = uiState.pttTelemetry,
-                            onPressStart = onPttStart,
-                            onPressEnd = onPttEnd,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = 14.dp)
-                        )
-                    } else {
-                        // Compact corner PTT on Browser tab so it doesn't obscure web pages
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 12.dp, bottom = 12.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(ObsidianSurfaceVariant.copy(alpha = 0.85f))
-                        ) {
+                    // Floating Hold-to-Talk button (hidden inside open 1-on-1 private chat thread so it doesn't overlap Send)
+                    if (!isInsidePrivateThread) {
+                        if (uiState.activeTab != RoomTab.BROWSER) {
+                            val bottomPadding = if (uiState.activeTab == RoomTab.PLAYER) 78.dp else 14.dp
                             FloatingPushToTalkButton(
                                 telemetry = uiState.pttTelemetry,
+                                enabled = roomState.canLocalUserSpeak,
                                 onPressStart = onPttStart,
-                                onPressEnd = onPttEnd
+                                onPressEnd = onPttEnd,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 16.dp, bottom = bottomPadding)
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 12.dp, bottom = 12.dp)
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(ObsidianSurfaceVariant.copy(alpha = 0.85f))
+                            ) {
+                                FloatingPushToTalkButton(
+                                    telemetry = uiState.pttTelemetry,
+                                    enabled = roomState.canLocalUserSpeak,
+                                    onPressStart = onPttStart,
+                                    onPressEnd = onPttEnd
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DestinationNavIcon(
+    icon: ImageVector,
+    label: String,
+    badgeCount: Int
+) {
+    if (badgeCount > 0) {
+        BadgedBox(
+            badge = {
+                Badge(
+                    containerColor = SignalEmerald,
+                    contentColor = ObsidianBackground
+                ) {
+                    Text(if (badgeCount > 9) "9+" else "$badgeCount")
+                }
+            }
+        ) {
+            Icon(imageVector = icon, contentDescription = label)
+        }
+    } else {
+        Icon(imageVector = icon, contentDescription = label)
     }
 }

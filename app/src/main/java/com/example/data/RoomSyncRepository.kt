@@ -1,48 +1,63 @@
 package com.example.data
 
+import com.example.auth.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.SecureRandom
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
 
-/**
- * Clean reactive synchronization contract ready to be backed by Firebase Realtime DB,
- * Firestore, WebRTC DataChannel, or a custom WebSocket signaling server.
- */
 interface RoomSyncRepository {
     val roomState: StateFlow<RoomState?>
     val lastVoicePacket: StateFlow<VoicePacketEnvelope?>
 
-    fun createRoom(hostName: String): Result<RoomState>
-    fun joinRoom(roomCode: String, userName: String, customUserId: String? = null): Result<RoomState>
+    fun createRoom(
+        hostProfile: UserProfile,
+        roomName: String,
+        isPublic: Boolean
+    ): Result<RoomState>
+
+    fun joinRoom(
+        roomCode: String,
+        userProfile: UserProfile,
+        knownRoomName: String = "",
+        isPublic: Boolean = false
+    ): Result<RoomState>
+
     fun leaveRoom()
 
     fun setMediaSource(source: RoomMediaSource): Result<Unit>
     fun updatePlayback(isPlaying: Boolean, positionMs: Long): Result<Unit>
 
-    fun setAllowGuestMediaControl(allowed: Boolean): Result<Unit>
-    fun addParticipant(name: String, role: ParticipantRole = ParticipantRole.GUEST): Result<RoomParticipant>
-    fun banParticipant(participantId: String): Result<Unit>
+    fun updateRoomPermissions(permissions: RoomPermissions): Result<RoomPermissions>
+    fun updateParticipantOverrides(
+        participantId: String,
+        overrides: ParticipantPermissionOverrides
+    ): Result<RoomParticipant>
+
+    fun setParticipantAdminRole(participantId: String, makeAdmin: Boolean): Result<RoomParticipant>
+    fun banParticipant(participantId: String): Result<BannedUser>
     fun unbanParticipant(participantId: String): Result<Unit>
 
     fun setLocalSpeaking(isSpeaking: Boolean, voiceLevel: Float)
-    fun toggleParticipantSpeaking(participantId: String)
     fun publishVoicePacket(pcmBytes: ByteArray, level: Float)
 
-    // Remote P2P sync state mutators invoked when WebRTC DataChannel commands arrive
-    fun upsertRemoteParticipant(id: String, name: String, role: ParticipantRole)
+    fun upsertRemoteParticipant(
+        id: String,
+        name: String,
+        role: ParticipantRole,
+        avatarColor: String = "#00E5FF"
+    )
+
     fun removeRemoteParticipant(id: String)
     fun applyRemoteMediaSource(source: RoomMediaSource)
     fun applyRemotePlayback(isPlaying: Boolean, positionMs: Long)
-    fun applyRemoteGuestControlPolicy(allowed: Boolean)
+    fun applyRemotePermissions(permissions: RoomPermissions)
     fun applyRemoteSpeakingState(participantId: String, name: String, isSpeaking: Boolean, voiceLevel: Float)
     fun applyRemoteRoomDocument(
+        remoteRoomName: String,
+        remoteIsPublic: Boolean,
         remoteHostId: String,
-        allowGuestMediaControl: Boolean,
+        permissions: RoomPermissions,
         isPlaying: Boolean,
         positionMs: Long,
         mediaSource: RoomMediaSource?,
@@ -51,15 +66,9 @@ interface RoomSyncRepository {
     )
 }
 
-/**
- * Fully functional reactive implementation of [RoomSyncRepository] that works both locally
- * and synchronized across remote devices via WebRTC DataChannels.
- */
 class LocalRoomSyncRepository : RoomSyncRepository {
 
     private val random = SecureRandom()
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-
     private val roomRegistry = mutableMapOf<String, RoomState>()
 
     private val _roomState = MutableStateFlow<RoomState?>(null)
@@ -68,27 +77,32 @@ class LocalRoomSyncRepository : RoomSyncRepository {
     private val _lastVoicePacket = MutableStateFlow<VoicePacketEnvelope?>(null)
     override val lastVoicePacket: StateFlow<VoicePacketEnvelope?> = _lastVoicePacket.asStateFlow()
 
-    override fun createRoom(hostName: String): Result<RoomState> {
-        val cleanName = hostName.trim().ifBlank { "Anfitrião" }
+    override fun createRoom(
+        hostProfile: UserProfile,
+        roomName: String,
+        isPublic: Boolean
+    ): Result<RoomState> {
+        val cleanUserName = hostProfile.username.trim().ifBlank { "Anfitrião" }
+        val cleanRoomName = roomName.trim().take(40).ifBlank { "Sala de $cleanUserName" }
         val code = generateSixDigitCode()
-        val hostId = "user_${UUID.randomUUID().toString().take(8)}"
+        val hostId = hostProfile.uid
 
         val host = RoomParticipant(
             id = hostId,
-            name = cleanName,
+            name = cleanUserName,
+            avatarColor = hostProfile.avatarColor,
             role = ParticipantRole.HOST,
             isLocalUser = true
         )
 
         val state = RoomState(
             roomCode = code,
+            roomName = cleanRoomName,
+            isPublic = isPublic,
             hostId = hostId,
             localUserId = hostId,
-            allowGuestMediaControl = false,
-            participants = listOf(host),
-            syncEvents = listOf(
-                newEvent("Sala $code criada por $cleanName (A2DP Hi-Fi + WebRTC P2P)")
-            )
+            permissions = RoomPermissions(),
+            participants = listOf(host)
         )
 
         roomRegistry[code] = state
@@ -98,66 +112,72 @@ class LocalRoomSyncRepository : RoomSyncRepository {
 
     override fun joinRoom(
         roomCode: String,
-        userName: String,
-        customUserId: String?
+        userProfile: UserProfile,
+        knownRoomName: String,
+        isPublic: Boolean
     ): Result<RoomState> {
         val sanitizedCode = roomCode.filter { it.isDigit() }
         if (sanitizedCode.length != 6) {
             return Result.failure(IllegalArgumentException("Digite um código válido de 6 dígitos."))
         }
 
-        val cleanName = userName.trim().ifBlank { "Convidado" }
-        val guestId = customUserId ?: "guest_${UUID.randomUUID().toString().take(8)}"
+        val cleanName = userProfile.username.trim().ifBlank { "Convidado" }
+        val uid = userProfile.uid
 
         val existing = roomRegistry[sanitizedCode]
         if (existing != null) {
-            if (guestId in existing.bannedUserIds) {
-                return Result.failure(SecurityException("Você foi banido desta sala pelo anfitrião."))
+            if (uid in existing.bannedUserIds) {
+                return Result.failure(SecurityException("Você foi banido desta sala."))
             }
 
-            val updatedParticipants = existing.participants
+            val isReturningHost = existing.hostId == uid
+            val existingSelf = existing.participants.firstOrNull { it.id == uid }
+            val selfRole = when {
+                isReturningHost -> ParticipantRole.HOST
+                existingSelf != null -> existingSelf.role
+                else -> ParticipantRole.GUEST
+            }
+
+            val selfEntry = RoomParticipant(
+                id = uid,
+                name = cleanName,
+                avatarColor = userProfile.avatarColor,
+                role = selfRole,
+                permissions = existingSelf?.permissions ?: ParticipantPermissionOverrides(),
+                isLocalUser = true
+            )
+
+            val deduplicated = (existing.participants
                 .map { it.copy(isLocalUser = false) }
-                .filterNot { it.id == guestId } +
-                RoomParticipant(
-                    id = guestId,
-                    name = cleanName,
-                    role = ParticipantRole.GUEST,
-                    isLocalUser = true
-                )
+                .filterNot { it.id == uid } + selfEntry)
+                .distinctBy { it.id }
+                .sortedBy { roleSortOrder(it.role) }
 
             val joinedState = existing.copy(
-                localUserId = guestId,
-                participants = updatedParticipants,
-                syncEvents = (listOf(newEvent("$cleanName entrou na sala")) + existing.syncEvents).take(25)
+                localUserId = uid,
+                participants = deduplicated
             )
             roomRegistry[sanitizedCode] = joinedState
             _roomState.value = joinedState
             return Result.success(joinedState)
         }
 
-        val remoteHostId = "host_$sanitizedCode"
-        val host = RoomParticipant(
-            id = remoteHostId,
-            name = "Anfitrião #$sanitizedCode",
-            role = ParticipantRole.HOST,
-            isLocalUser = false
-        )
-        val guest = RoomParticipant(
-            id = guestId,
+        val self = RoomParticipant(
+            id = uid,
             name = cleanName,
+            avatarColor = userProfile.avatarColor,
             role = ParticipantRole.GUEST,
             isLocalUser = true
         )
 
         val state = RoomState(
             roomCode = sanitizedCode,
-            hostId = remoteHostId,
-            localUserId = guestId,
-            allowGuestMediaControl = false,
-            participants = listOf(host, guest),
-            syncEvents = listOf(
-                newEvent("$cleanName conectou à sala $sanitizedCode como Convidado")
-            )
+            roomName = knownRoomName.trim().ifBlank { "Sala #$sanitizedCode" },
+            isPublic = isPublic,
+            hostId = "",
+            localUserId = uid,
+            permissions = RoomPermissions(),
+            participants = listOf(self)
         )
         roomRegistry[sanitizedCode] = state
         _roomState.value = state
@@ -169,6 +189,8 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         val remaining = current.participants.filterNot { it.id == current.localUserId }
         if (remaining.isNotEmpty()) {
             roomRegistry[current.roomCode] = current.copy(participants = remaining)
+        } else {
+            roomRegistry.remove(current.roomCode)
         }
         _roomState.value = null
         _lastVoicePacket.value = null
@@ -178,16 +200,15 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         val current = _roomState.value
             ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
 
-        if (!current.canLocalUserControlMedia) {
-            return Result.failure(SecurityException("Controles bloqueados pelo anfitrião."))
+        if (!current.canLocalUserAddMedia) {
+            return Result.failure(SecurityException("Você não tem permissão para colocar vídeos ou mídias."))
         }
 
         val updated = current.copy(
             mediaSource = source,
             isPlaying = true,
             positionMs = 0L,
-            lastSyncTimestampMs = System.currentTimeMillis(),
-            syncEvents = (listOf(newEvent("${source.addedByName} carregou: ${source.title}")) + current.syncEvents).take(25)
+            lastSyncTimestampMs = System.currentTimeMillis()
         )
         commit(updated)
         return Result.success(Unit)
@@ -197,8 +218,8 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         val current = _roomState.value
             ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
 
-        if (!current.canLocalUserControlMedia) {
-            return Result.failure(SecurityException("Controles bloqueados pelo anfitrião."))
+        if (!current.canLocalUserPauseVideo) {
+            return Result.failure(SecurityException("Você não tem permissão para pausar ou controlar o vídeo."))
         }
 
         val updated = current.copy(
@@ -210,97 +231,96 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         return Result.success(Unit)
     }
 
-    override fun setAllowGuestMediaControl(allowed: Boolean): Result<Unit> {
+    override fun updateRoomPermissions(permissions: RoomPermissions): Result<RoomPermissions> {
         val current = _roomState.value
             ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
 
-        if (!current.isLocalUserHost) {
-            return Result.failure(SecurityException("Apenas o anfitrião pode alterar permissões."))
+        if (!current.canLocalUserModerate) {
+            return Result.failure(SecurityException("Apenas o anfitrião ou admins podem alterar as permissões."))
         }
 
-        val eventMsg = if (allowed) {
-            "Convidados agora podem pausar e trocar a mídia"
-        } else {
-            "Controles de mídia restritos ao anfitrião"
-        }
-        val updated = current.copy(
-            allowGuestMediaControl = allowed,
-            syncEvents = (listOf(newEvent(eventMsg)) + current.syncEvents).take(25)
-        )
-        commit(updated)
-        return Result.success(Unit)
+        commit(current.copy(permissions = permissions))
+        return Result.success(permissions)
     }
 
-    override fun addParticipant(name: String, role: ParticipantRole): Result<RoomParticipant> {
+    override fun updateParticipantOverrides(
+        participantId: String,
+        overrides: ParticipantPermissionOverrides
+    ): Result<RoomParticipant> {
         val current = _roomState.value
             ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
-
-        val cleanName = name.trim()
-        if (cleanName.isBlank()) {
-            return Result.failure(IllegalArgumentException("Informe o nome do participante."))
-        }
-
-        val id = "member_${UUID.randomUUID().toString().take(8)}"
-        if (id in current.bannedUserIds) {
-            return Result.failure(SecurityException("Usuário está na lista de banidos."))
-        }
-
-        val participant = RoomParticipant(
-            id = id,
-            name = cleanName,
-            role = role,
-            isLocalUser = false
-        )
-        val updated = current.copy(
-            participants = current.participants + participant,
-            syncEvents = (listOf(newEvent("$cleanName entrou na sala")) + current.syncEvents).take(25)
-        )
-        commit(updated)
-        return Result.success(participant)
-    }
-
-    override fun banParticipant(participantId: String): Result<Unit> {
-        val current = _roomState.value
-            ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
-
-        if (!current.isLocalUserHost) {
-            return Result.failure(SecurityException("Apenas o anfitrião pode banir participantes."))
-        }
-        if (participantId == current.hostId) {
-            return Result.failure(IllegalArgumentException("Não é possível banir o anfitrião."))
-        }
-
         val target = current.participants.firstOrNull { it.id == participantId }
             ?: return Result.failure(IllegalArgumentException("Participante não encontrado."))
+
+        if (!current.canLocalUserModerateTarget(target)) {
+            return Result.failure(SecurityException("Você não pode modificar este participante."))
+        }
+
+        val updatedParticipant = target.copy(permissions = overrides)
+        val updatedList = current.participants.map {
+            if (it.id == participantId) updatedParticipant else it
+        }
+        commit(current.copy(participants = updatedList))
+        return Result.success(updatedParticipant)
+    }
+
+    override fun setParticipantAdminRole(
+        participantId: String,
+        makeAdmin: Boolean
+    ): Result<RoomParticipant> {
+        val current = _roomState.value
+            ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
+
+        if (!current.isLocalUserHost) {
+            return Result.failure(SecurityException("Apenas o anfitrião pode definir administradores."))
+        }
+        val target = current.participants.firstOrNull { it.id == participantId }
+            ?: return Result.failure(IllegalArgumentException("Participante não encontrado."))
+        if (target.id == current.hostId || target.role == ParticipantRole.HOST) {
+            return Result.failure(IllegalArgumentException("Não é possível alterar o cargo do anfitrião."))
+        }
+
+        val updatedParticipant = target.copy(
+            role = if (makeAdmin) ParticipantRole.ADMIN else ParticipantRole.GUEST
+        )
+        val updatedList = current.participants
+            .map { if (it.id == participantId) updatedParticipant else it }
+            .sortedBy { roleSortOrder(it.role) }
+        commit(current.copy(participants = updatedList))
+        return Result.success(updatedParticipant)
+    }
+
+    override fun banParticipant(participantId: String): Result<BannedUser> {
+        val current = _roomState.value
+            ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
+        val target = current.participants.firstOrNull { it.id == participantId }
+            ?: return Result.failure(IllegalArgumentException("Participante não encontrado."))
+
+        if (!current.canLocalUserModerateTarget(target)) {
+            return Result.failure(SecurityException("Você não pode banir este participante."))
+        }
 
         val bannedRecord = BannedUser(id = target.id, name = target.name)
         val updated = current.copy(
             participants = current.participants.filterNot { it.id == participantId },
             bannedUserIds = current.bannedUserIds + target.id,
-            bannedUsers = current.bannedUsers.filterNot { it.id == target.id } + bannedRecord,
-            syncEvents = (listOf(newEvent("${target.name} foi banido e removido da sala")) + current.syncEvents).take(25)
+            bannedUsers = current.bannedUsers.filterNot { it.id == target.id } + bannedRecord
         )
         commit(updated)
-        return Result.success(Unit)
+        return Result.success(bannedRecord)
     }
 
     override fun unbanParticipant(participantId: String): Result<Unit> {
         val current = _roomState.value
             ?: return Result.failure(IllegalStateException("Nenhuma sala ativa."))
 
-        if (!current.isLocalUserHost) {
-            return Result.failure(SecurityException("Apenas o anfitrião pode desbanir."))
+        if (!current.canLocalUserModerate) {
+            return Result.failure(SecurityException("Apenas o anfitrião ou admins podem desbanir."))
         }
 
-        val target = current.bannedUsers.firstOrNull { it.id == participantId }
         val updated = current.copy(
             bannedUserIds = current.bannedUserIds - participantId,
-            bannedUsers = current.bannedUsers.filterNot { it.id == participantId },
-            syncEvents = if (target != null) {
-                (listOf(newEvent("${target.name} foi removido da lista de banidos")) + current.syncEvents).take(25)
-            } else {
-                current.syncEvents
-            }
+            bannedUsers = current.bannedUsers.filterNot { it.id == participantId }
         )
         commit(updated)
         return Result.success(Unit)
@@ -314,24 +334,6 @@ class LocalRoomSyncRepository : RoomSyncRepository {
                     participant.copy(
                         isSpeaking = isSpeaking,
                         voiceLevel = if (isSpeaking) voiceLevel else 0f
-                    )
-                } else {
-                    participant
-                }
-            }
-        )
-        commit(updated)
-    }
-
-    override fun toggleParticipantSpeaking(participantId: String) {
-        val current = _roomState.value ?: return
-        val updated = current.copy(
-            participants = current.participants.map { participant ->
-                if (participant.id == participantId) {
-                    val nextSpeaking = !participant.isSpeaking
-                    participant.copy(
-                        isSpeaking = nextSpeaking,
-                        voiceLevel = if (nextSpeaking) 0.72f else 0f
                     )
                 } else {
                     participant
@@ -358,50 +360,46 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         _roomState.value = updated
     }
 
-    override fun upsertRemoteParticipant(id: String, name: String, role: ParticipantRole) {
+    override fun upsertRemoteParticipant(
+        id: String,
+        name: String,
+        role: ParticipantRole,
+        avatarColor: String
+    ) {
         val current = _roomState.value ?: return
         if (id == current.localUserId || id in current.bannedUserIds) return
 
-        val filtered = if (role == ParticipantRole.HOST) {
-            // Replace synthetic placeholder host once real remote Host says hello
-            current.participants.filterNot { it.id == "host_${current.roomCode}" || it.id == id }
-        } else {
-            current.participants.filterNot { it.id == id }
+        val existing = current.participants.firstOrNull { it.id == id }
+        val resolvedRole = when {
+            id == current.hostId || role == ParticipantRole.HOST -> ParticipantRole.HOST
+            existing != null -> existing.role
+            else -> role
         }
 
         val remote = RoomParticipant(
             id = id,
-            name = name.ifBlank { if (role == ParticipantRole.HOST) "Anfitrião" else "Convidado" },
-            role = role,
-            isLocalUser = false
+            name = name.ifBlank { existing?.name ?: "Participante" },
+            avatarColor = existing?.avatarColor ?: avatarColor,
+            role = resolvedRole,
+            permissions = existing?.permissions ?: ParticipantPermissionOverrides(),
+            isSpeaking = existing?.isSpeaking ?: false,
+            voiceLevel = existing?.voiceLevel ?: 0f,
+            isLocalUser = false,
+            joinedAtMs = existing?.joinedAtMs ?: System.currentTimeMillis()
         )
 
-        val newHostId = if (role == ParticipantRole.HOST && !current.isLocalUserHost) id else current.hostId
-        val wasPresent = current.participants.any { it.id == id }
-        val events = if (wasPresent) {
-            current.syncEvents
-        } else {
-            (listOf(newEvent("${remote.name} conectado via WebRTC P2P")) + current.syncEvents).take(25)
-        }
+        val newHostId = if (resolvedRole == ParticipantRole.HOST && !current.isLocalUserHost) id else current.hostId
+        val updatedList = (current.participants.filterNot { it.id == id } + remote)
+            .distinctBy { it.id }
+            .sortedBy { roleSortOrder(it.role) }
 
-        commit(
-            current.copy(
-                hostId = newHostId,
-                participants = if (role == ParticipantRole.HOST) listOf(remote) + filtered else filtered + remote,
-                syncEvents = events
-            )
-        )
+        commit(current.copy(hostId = newHostId, participants = updatedList))
     }
 
     override fun removeRemoteParticipant(id: String) {
         val current = _roomState.value ?: return
-        val target = current.participants.firstOrNull { it.id == id && !it.isLocalUser } ?: return
-        commit(
-            current.copy(
-                participants = current.participants.filterNot { it.id == id },
-                syncEvents = (listOf(newEvent("${target.name} desconectou")) + current.syncEvents).take(25)
-            )
-        )
+        if (id == current.localUserId) return
+        commit(current.copy(participants = current.participants.filterNot { it.id == id }))
     }
 
     override fun applyRemoteMediaSource(source: RoomMediaSource) {
@@ -411,8 +409,7 @@ class LocalRoomSyncRepository : RoomSyncRepository {
                 mediaSource = source,
                 isPlaying = true,
                 positionMs = 0L,
-                lastSyncTimestampMs = System.currentTimeMillis(),
-                syncEvents = (listOf(newEvent("P2P: ${source.addedByName} iniciou ${source.title}")) + current.syncEvents).take(25)
+                lastSyncTimestampMs = System.currentTimeMillis()
             )
         )
     }
@@ -428,19 +425,9 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         )
     }
 
-    override fun applyRemoteGuestControlPolicy(allowed: Boolean) {
+    override fun applyRemotePermissions(permissions: RoomPermissions) {
         val current = _roomState.value ?: return
-        val msg = if (allowed) {
-            "Anfitrião liberou controles para convidados"
-        } else {
-            "Anfitrião bloqueou controles para convidados"
-        }
-        commit(
-            current.copy(
-                allowGuestMediaControl = allowed,
-                syncEvents = (listOf(newEvent(msg)) + current.syncEvents).take(25)
-            )
-        )
+        commit(current.copy(permissions = permissions))
     }
 
     override fun applyRemoteSpeakingState(
@@ -460,20 +447,16 @@ class LocalRoomSyncRepository : RoomSyncRepository {
                 }
             }
         } else {
-            current.participants + RoomParticipant(
-                id = participantId,
-                name = name,
-                role = ParticipantRole.GUEST,
-                isSpeaking = isSpeaking,
-                voiceLevel = if (isSpeaking) voiceLevel else 0f
-            )
+            current.participants
         }
         _roomState.value = current.copy(participants = updatedList)
     }
 
     override fun applyRemoteRoomDocument(
+        remoteRoomName: String,
+        remoteIsPublic: Boolean,
         remoteHostId: String,
-        allowGuestMediaControl: Boolean,
+        permissions: RoomPermissions,
         isPlaying: Boolean,
         positionMs: Long,
         mediaSource: RoomMediaSource?,
@@ -483,18 +466,22 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         val current = _roomState.value ?: return
         val resolvedHostId = remoteHostId.ifBlank { current.hostId }
         val localSelf = current.localParticipant
-        val mergedParticipants = if (remoteParticipants.isNotEmpty()) {
-            val withLocalFlag = remoteParticipants.map { p ->
-                p.copy(isLocalUser = p.id == current.localUserId)
-            }
-            if (localSelf != null && withLocalFlag.none { it.id == current.localUserId }) {
-                withLocalFlag + localSelf
-            } else {
-                withLocalFlag
-            }
-        } else {
-            current.participants
+
+        val byId = linkedMapOf<String, RoomParticipant>()
+        remoteParticipants.forEach { p ->
+            val fixedRole = if (p.id == resolvedHostId) ParticipantRole.HOST else p.role
+            byId[p.id] = p.copy(
+                role = fixedRole,
+                isLocalUser = p.id == current.localUserId
+            )
         }
+        if (localSelf != null && current.localUserId !in byId) {
+            val fixedLocalRole = if (current.localUserId == resolvedHostId) ParticipantRole.HOST else localSelf.role
+            byId[current.localUserId] = localSelf.copy(role = fixedLocalRole, isLocalUser = true)
+        }
+
+        val mergedParticipants = byId.values
+            .sortedWith(compareBy<RoomParticipant> { roleSortOrder(it.role) }.thenBy { it.joinedAtMs })
 
         val resolvedMedia = when {
             mediaSource == null -> current.mediaSource
@@ -504,8 +491,10 @@ class LocalRoomSyncRepository : RoomSyncRepository {
 
         commit(
             current.copy(
+                roomName = remoteRoomName.ifBlank { current.roomName },
+                isPublic = remoteIsPublic,
                 hostId = resolvedHostId,
-                allowGuestMediaControl = allowGuestMediaControl,
+                permissions = permissions,
                 isPlaying = isPlaying,
                 positionMs = positionMs.coerceAtLeast(0L),
                 mediaSource = resolvedMedia,
@@ -522,19 +511,17 @@ class LocalRoomSyncRepository : RoomSyncRepository {
         _roomState.value = state
     }
 
+    private fun roleSortOrder(role: ParticipantRole): Int = when (role) {
+        ParticipantRole.HOST -> 0
+        ParticipantRole.ADMIN -> 1
+        ParticipantRole.GUEST -> 2
+    }
+
     private fun generateSixDigitCode(): String {
         repeat(20) {
             val candidate = (100_000 + random.nextInt(900_000)).toString()
             if (candidate !in roomRegistry) return candidate
         }
         return (100_000 + random.nextInt(900_000)).toString()
-    }
-
-    private fun newEvent(message: String): RoomSyncEvent {
-        return RoomSyncEvent(
-            id = UUID.randomUUID().toString().take(8),
-            message = message,
-            timestampLabel = timeFormat.format(Date())
-        )
     }
 }

@@ -55,7 +55,7 @@ class LocalMediaHttpServer(private val context: Context) {
     private var servedFileSize: Long = -1L
 
     @Volatile
-    private var streamToken: String = ""
+    private var servedPath: String = ""
 
     private val activeClients = AtomicInteger(0)
 
@@ -67,14 +67,16 @@ class LocalMediaHttpServer(private val context: Context) {
         servedUri = uri
         servedMimeType = metadata.mimeType
         servedFileSize = metadata.sizeBytes
-        streamToken = generateToken()
+        val token = generateToken()
+        val extSuffix = safeExtensionSuffix(metadata.displayName, metadata.mimeType)
+        servedPath = "/stream/$token$extSuffix"
 
         ensureServerStarted()
 
         val port = serverSocket?.localPort ?: 0
-        val loopbackUrl = "http://127.0.0.1:$port/stream/$streamToken"
+        val loopbackUrl = "http://127.0.0.1:$port$servedPath"
         val lanIp = findLocalIpv4Address() ?: "127.0.0.1"
-        val lanUrl = "http://$lanIp:$port/stream/$streamToken"
+        val lanUrl = "http://$lanIp:$port$servedPath"
 
         val updated = LocalMediaServerState(
             isRunning = port > 0,
@@ -151,9 +153,9 @@ class LocalMediaHttpServer(private val context: Context) {
                     return
                 }
 
-                val expectedPath = "/stream/$streamToken"
+                val expectedPath = servedPath
                 val uri = servedUri
-                if (uri == null || rawPath != expectedPath) {
+                if (uri == null || expectedPath.isBlank() || rawPath != expectedPath) {
                     writeSimpleResponse(output, "404 Not Found")
                     return
                 }
@@ -189,9 +191,10 @@ class LocalMediaHttpServer(private val context: Context) {
 
         afd.use { descriptor ->
             val fileLength = when {
-                descriptor.declaredLength > 0 -> descriptor.declaredLength
-                descriptor.length > 0 -> descriptor.length
-                servedFileSize > 0 -> servedFileSize
+                descriptor.declaredLength > 0L -> descriptor.declaredLength
+                descriptor.length > 0L -> descriptor.length
+                descriptor.parcelFileDescriptor.statSize > 0L -> descriptor.parcelFileDescriptor.statSize
+                servedFileSize > 0L -> servedFileSize
                 else -> -1L
             }
 
@@ -344,15 +347,47 @@ class LocalMediaHttpServer(private val context: Context) {
             }
         }
 
-        val mime = context.contentResolver.getType(uri) ?: inferMimeFromName(name)
+        if (size <= 0L) {
+            size = runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+            }.getOrDefault(-1L)
+        }
+
+        val lowerName = name.lowercase(Locale.US)
+        val resolverMime = context.contentResolver.getType(uri)?.trim()
+        val mime = when {
+            lowerName.endsWith(".mkv") || lowerName.endsWith(".mka") || lowerName.endsWith(".mks") ->
+                "video/x-matroska"
+            resolverMime.isNullOrBlank() ||
+                resolverMime.equals("application/octet-stream", ignoreCase = true) ||
+                resolverMime.equals("application/x-matroska", ignoreCase = true) ||
+                resolverMime.equals("video/matroska", ignoreCase = true) ->
+                inferMimeFromName(name)
+            else -> resolverMime
+        }
         return FileMetadata(name, mime, size)
+    }
+
+    private fun safeExtensionSuffix(fileName: String, mimeType: String): String {
+        val lower = fileName.lowercase(Locale.US)
+        return when {
+            lower.endsWith(".mkv") || mimeType.equals("video/x-matroska", ignoreCase = true) -> ".mkv"
+            lower.endsWith(".mp4") -> ".mp4"
+            lower.endsWith(".m4v") -> ".m4v"
+            lower.endsWith(".webm") -> ".webm"
+            lower.endsWith(".mp3") -> ".mp3"
+            lower.endsWith(".m4a") -> ".m4a"
+            lower.endsWith(".flac") -> ".flac"
+            lower.endsWith(".ogg") -> ".ogg"
+            else -> ""
+        }
     }
 
     private fun inferMimeFromName(name: String): String {
         val lower = name.lowercase(Locale.US)
         return when {
             lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
-            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".mkv") || lower.endsWith(".mka") || lower.endsWith(".mks") -> "video/x-matroska"
             lower.endsWith(".webm") -> "video/webm"
             lower.endsWith(".mp3") -> "audio/mpeg"
             lower.endsWith(".m4a") || lower.endsWith(".aac") -> "audio/mp4"

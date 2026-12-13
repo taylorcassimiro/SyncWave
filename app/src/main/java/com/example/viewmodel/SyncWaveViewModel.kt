@@ -10,18 +10,27 @@ import com.example.audio.AudioRouteMonitor
 import com.example.audio.AudioRouteState
 import com.example.audio.PttTelemetryState
 import com.example.audio.PushToTalkRecorder
-import com.example.data.BannedUser
+import com.example.auth.SyncWaveAuthManager
+import com.example.auth.UserProfile
 import com.example.data.DetectedWebStream
 import com.example.data.LocalRoomSyncRepository
 import com.example.data.MediaSourceType
+import com.example.data.ParticipantPermissionOverrides
 import com.example.data.ParticipantRole
-import com.example.data.PrivateNote
+import com.example.data.PrivateChatMessage
+import com.example.data.PublicRoomSummary
+import com.example.data.RoomChatMessage
 import com.example.data.RoomMediaSource
+import com.example.data.RoomPermissions
 import com.example.data.RoomState
 import com.example.data.RoomSyncRepository
+import com.example.data.VideoResizeMode
 import com.example.data.VoicePacketEnvelope
+import com.example.data.buildPrivateChatId
 import com.example.media.LocalMediaHttpServer
 import com.example.media.LocalMediaServerState
+import com.example.media.WebStreamProbe
+import com.example.p2p.AppNetworkConfig
 import com.example.p2p.FirebaseRtdbRoomClient
 import com.example.p2p.P2pInboundEvent
 import com.example.p2p.P2pProtocol
@@ -37,8 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -52,8 +60,16 @@ enum class RoomTab {
 }
 
 data class SyncWaveUiState(
-    val userNickname: String = "Você",
+    val isAuthChecking: Boolean = true,
+    val currentUser: UserProfile? = null,
+    val authLoading: Boolean = false,
+    val authError: String? = null,
+    val pendingDeepLinkRoomCode: String? = null,
+    val createRoomNameInput: String = "",
+    val createRoomIsPublic: Boolean = true,
     val joinCodeInput: String = "",
+    val publicRoomSearchQuery: String = "",
+    val publicRooms: List<PublicRoomSummary> = emptyList(),
     val p2pSession: P2pSessionSnapshot = P2pSessionSnapshot(),
     val roomState: RoomState? = null,
     val playback: PlaybackSnapshot = PlaybackSnapshot(),
@@ -63,28 +79,42 @@ data class SyncWaveUiState(
     val lastVoicePacket: VoicePacketEnvelope? = null,
     val activeTab: RoomTab = RoomTab.PLAYER,
     val isFullscreen: Boolean = false,
-    val isVideoZoomFill: Boolean = true,
+    val videoResizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    val resizeBadgeTick: Int = 0,
+    val floatingChatMessages: List<RoomChatMessage> = emptyList(),
+    val sessionChatMessages: List<RoomChatMessage> = emptyList(),
+    val chatDraft: String = "",
+    val privateChatThreads: Map<String, List<PrivateChatMessage>> = emptyMap(),
+    val unreadPrivateCountsByChatId: Map<String, Int> = emptyMap(),
+    val totalUnreadPrivateMessages: Int = 0,
+    val activePrivateChatPartnerId: String? = null,
+    val privateChatDraft: String = "",
     val browserCurrentUrl: String = "https://www.google.com",
     val detectedStreams: List<DetectedWebStream> = emptyList(),
-    val privateNotes: List<PrivateNote> = emptyList(),
-    val privateNoteDraft: String = "",
     val snackbarMessage: String? = null
 )
 
 class SyncWaveViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val authManager = SyncWaveAuthManager(application)
     private val repository: RoomSyncRepository = LocalRoomSyncRepository()
     private val localHttpServer = LocalMediaHttpServer(application)
+    private val webStreamProbe = WebStreamProbe()
     private val pttRecorder = PushToTalkRecorder(application)
     private val audioRouteMonitor = AudioRouteMonitor(application)
-    private val rtdbRoomClient = FirebaseRtdbRoomClient()
+    private val rtdbRoomClient = FirebaseRtdbRoomClient(application)
     private val p2pSessionManager = SyncWaveP2pSessionManager(application)
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     private var playbackService: SyncWavePlaybackService? = null
     private var playbackCollectJob: Job? = null
     private val remoteVoiceDecayJobs = ConcurrentHashMap<String, Job>()
+    private val probedCandidateUrls = Collections.synchronizedSet(mutableSetOf<String>())
+    private val readPrivateMessageIds = Collections.synchronizedSet(mutableSetOf<String>())
     private var lastAppliedRemoteUpdateAtMs: Long = 0L
+    private var lastPublishedPublicCount: Int = -1
+
+    @Volatile
+    private var lastSpeechSyncAtMs: Long = 0L
 
     private val _playerFlow = MutableStateFlow<ExoPlayer?>(null)
     val exoPlayer: StateFlow<ExoPlayer?> = _playerFlow.asStateFlow()
@@ -94,10 +124,37 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
     init {
         audioRouteMonitor.start()
+        rtdbRoomClient.startObservingPublicRooms()
+
+        viewModelScope.launch {
+            val restored = authManager.restoreSession()
+            _uiState.update {
+                it.copy(
+                    isAuthChecking = false,
+                    currentUser = restored
+                )
+            }
+            if (restored != null) {
+                consumePendingDeepLinkIfReady()
+            }
+        }
+
+        viewModelScope.launch {
+            rtdbRoomClient.publicRooms.collect { rooms ->
+                _uiState.update { it.copy(publicRooms = rooms) }
+            }
+        }
 
         viewModelScope.launch {
             repository.roomState.collect { room ->
                 _uiState.update { it.copy(roomState = room) }
+                if (room != null && room.isPublic && room.isLocalUserHost) {
+                    val count = room.participants.size.coerceAtLeast(1)
+                    if (count != lastPublishedPublicCount) {
+                        lastPublishedPublicCount = count
+                        rtdbRoomClient.updatePublicRoomParticipantCount(room.roomCode, count)
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -135,7 +192,181 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 handleRemoteRoomDocument(doc)
             }
         }
+        viewModelScope.launch {
+            rtdbRoomClient.incomingChatMessages.collect { chatMsg ->
+                enqueueFloatingChatMessage(chatMsg)
+            }
+        }
+        viewModelScope.launch {
+            rtdbRoomClient.sessionChatMessages.collect { history ->
+                _uiState.update { state ->
+                    val merged = (state.sessionChatMessages + history)
+                        .associateBy { it.id }
+                        .values
+                        .sortedBy { it.timestamp }
+                    state.copy(sessionChatMessages = merged)
+                }
+            }
+        }
+        viewModelScope.launch {
+            rtdbRoomClient.privateChatThreads.collect { threads ->
+                updatePrivateChatThreads(threads)
+            }
+        }
     }
+
+    // ---- Deep Link Handling (syncwave://entrar?sala={roomCode}) ----
+
+    fun handleIncomingDeepLink(rawCode: String?) {
+        val code = rawCode?.filter { it.isDigit() }.orEmpty()
+        if (code.length != 6) return
+
+        val state = _uiState.value
+        if (state.roomState?.roomCode == code) return
+
+        _uiState.update {
+            it.copy(
+                pendingDeepLinkRoomCode = code,
+                joinCodeInput = code
+            )
+        }
+        if (!state.isAuthChecking && state.currentUser != null) {
+            consumePendingDeepLinkIfReady()
+        }
+    }
+
+    private fun consumePendingDeepLinkIfReady() {
+        val state = _uiState.value
+        val code = state.pendingDeepLinkRoomCode ?: return
+        val user = state.currentUser ?: return
+        _uiState.update { it.copy(pendingDeepLinkRoomCode = null) }
+        if (state.roomState != null && state.roomState.roomCode != code) {
+            leaveRoom()
+        }
+        val publicMatch = state.publicRooms.firstOrNull { it.roomCode == code }
+        joinRoomWithProfile(
+            user = user,
+            code = code,
+            knownRoomName = publicMatch?.roomName.orEmpty(),
+            isPublic = publicMatch != null
+        )
+    }
+
+    // ---- Authentication & Account Profile ----
+
+    fun signUpWithEmail(username: String, avatarColor: String, email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, authError = null) }
+            authManager.signUpWithEmail(username, avatarColor, email, password)
+                .onSuccess { profile ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            currentUser = profile,
+                            snackbarMessage = "Bem-vindo, ${profile.username}!"
+                        )
+                    }
+                    consumePendingDeepLinkIfReady()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = err.message ?: "Não foi possível criar sua conta."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, authError = null) }
+            authManager.signInWithEmail(email, password)
+                .onSuccess { profile ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            currentUser = profile,
+                            snackbarMessage = "Bem-vindo de volta, ${profile.username}!"
+                        )
+                    }
+                    consumePendingDeepLinkIfReady()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = err.message ?: "Não foi possível entrar."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun signInAnonymously(username: String, avatarColor: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, authError = null) }
+            authManager.signInAnonymously(username, avatarColor)
+                .onSuccess { profile ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            currentUser = profile,
+                            snackbarMessage = "Perfil criado! Olá, ${profile.username}."
+                        )
+                    }
+                    consumePendingDeepLinkIfReady()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = err.message ?: "Não foi possível iniciar sua sessão."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateUserProfile(newUsername: String, newAvatarColor: String) {
+        val current = _uiState.value.currentUser ?: return
+        viewModelScope.launch {
+            authManager.updateProfile(current, newUsername, newAvatarColor)
+                .onSuccess { updated ->
+                    _uiState.update {
+                        it.copy(
+                            currentUser = updated,
+                            snackbarMessage = "Perfil atualizado!"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Erro ao atualizar perfil.")
+                }
+        }
+    }
+
+    fun signOut() {
+        leaveRoom()
+        viewModelScope.launch {
+            authManager.signOut()
+            _uiState.update {
+                it.copy(
+                    currentUser = null,
+                    authError = null,
+                    createRoomNameInput = "",
+                    joinCodeInput = "",
+                    snackbarMessage = "Você saiu da conta."
+                )
+            }
+        }
+    }
+
+    // ---- Playback Service Attachment ----
 
     fun attachPlaybackService(service: SyncWavePlaybackService) {
         playbackService = service
@@ -150,7 +381,13 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
         val currentMedia = _uiState.value.roomState?.mediaSource
         if (currentMedia != null && currentMedia.url.isNotBlank() && service.snapshot.value.mediaUrl == null) {
-            service.loadMedia(currentMedia.url, currentMedia.title, playWhenReady = false)
+            service.loadMedia(
+                url = currentMedia.url,
+                title = currentMedia.title,
+                playWhenReady = false,
+                httpHeaders = currentMedia.headers,
+                explicitMimeType = currentMedia.mimeType
+            )
         }
     }
 
@@ -161,8 +398,14 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         _playerFlow.value = null
     }
 
-    fun updateNickname(name: String) {
-        _uiState.update { it.copy(userNickname = name.take(24)) }
+    // ---- Lobby Inputs & Room Creation / Joining ----
+
+    fun updateCreateRoomName(name: String) {
+        _uiState.update { it.copy(createRoomNameInput = name.take(36)) }
+    }
+
+    fun updateCreateRoomIsPublic(isPublic: Boolean) {
+        _uiState.update { it.copy(createRoomIsPublic = isPublic) }
     }
 
     fun updateJoinCode(code: String) {
@@ -170,16 +413,41 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(joinCodeInput = filtered) }
     }
 
+    fun updatePublicRoomSearchQuery(query: String) {
+        _uiState.update { it.copy(publicRoomSearchQuery = query.take(40)) }
+    }
+
     fun createRoom() {
-        val name = _uiState.value.userNickname.ifBlank { "Anfitrião" }
+        val user = _uiState.value.currentUser ?: return
+        val roomName = _uiState.value.createRoomNameInput.trim()
+        val isPublic = _uiState.value.createRoomIsPublic
         lastAppliedRemoteUpdateAtMs = 0L
-        repository.createRoom(name)
+        lastPublishedPublicCount = -1
+        readPrivateMessageIds.clear()
+
+        repository.createRoom(user, roomName, isPublic)
             .onSuccess { room ->
                 rtdbRoomClient.publishInitialRoom(room)
+                room.localParticipant?.let { self ->
+                    rtdbRoomClient.registerParticipantPresence(room.roomCode, self)
+                }
+                if (room.isPublic) {
+                    lastPublishedPublicCount = 1
+                    rtdbRoomClient.publishPublicRoom(
+                        summary = PublicRoomSummary(
+                            roomCode = room.roomCode,
+                            roomName = room.displayRoomName,
+                            hostId = user.uid,
+                            hostName = user.username,
+                            participantCount = 1
+                        ),
+                        attachHostOnDisconnect = true
+                    )
+                }
                 p2pSessionManager.startSession(
                     roomCode = room.roomCode,
                     userId = room.localUserId,
-                    userName = name,
+                    userName = user.username,
                     isHost = true,
                     transport = rtdbRoomClient
                 )
@@ -187,7 +455,13 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         activeTab = RoomTab.PLAYER,
                         isFullscreen = false,
-                        snackbarMessage = "Sala ${room.roomCode} criada! Compartilhe o código."
+                        floatingChatMessages = emptyList(),
+                        sessionChatMessages = emptyList(),
+                        activePrivateChatPartnerId = null,
+                        privateChatDraft = "",
+                        unreadPrivateCountsByChatId = emptyMap(),
+                        totalUnreadPrivateMessages = 0,
+                        snackbarMessage = "Sala \"${room.displayRoomName}\" criada! Código: ${room.roomCode}"
                     )
                 }
             }
@@ -197,47 +471,94 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun joinRoom() {
+        val user = _uiState.value.currentUser ?: return
         val code = _uiState.value.joinCodeInput
-        val name = _uiState.value.userNickname.ifBlank { "Convidado" }
+        val publicMatch = _uiState.value.publicRooms.firstOrNull { it.roomCode == code }
+        joinRoomWithProfile(
+            user = user,
+            code = code,
+            knownRoomName = publicMatch?.roomName.orEmpty(),
+            isPublic = publicMatch != null
+        )
+    }
+
+    fun joinPublicRoom(room: PublicRoomSummary) {
+        val user = _uiState.value.currentUser ?: return
+        joinRoomWithProfile(
+            user = user,
+            code = room.roomCode,
+            knownRoomName = room.roomName,
+            isPublic = true
+        )
+    }
+
+    private fun joinRoomWithProfile(
+        user: UserProfile,
+        code: String,
+        knownRoomName: String,
+        isPublic: Boolean
+    ) {
         lastAppliedRemoteUpdateAtMs = 0L
-        repository.joinRoom(code, name)
-            .onSuccess { room ->
-                room.localParticipant?.let { self ->
-                    rtdbRoomClient.upsertParticipant(room.roomCode, self)
-                }
-                p2pSessionManager.startSession(
-                    roomCode = room.roomCode,
-                    userId = room.localUserId,
-                    userName = name,
-                    isHost = false,
-                    transport = rtdbRoomClient
+        lastPublishedPublicCount = -1
+        readPrivateMessageIds.clear()
+
+        repository.joinRoom(
+            roomCode = code,
+            userProfile = user,
+            knownRoomName = knownRoomName,
+            isPublic = isPublic
+        ).onSuccess { room ->
+            room.localParticipant?.let { self ->
+                rtdbRoomClient.registerParticipantPresence(room.roomCode, self)
+            }
+            p2pSessionManager.startSession(
+                roomCode = room.roomCode,
+                userId = room.localUserId,
+                userName = user.username,
+                isHost = room.isLocalUserHost,
+                transport = rtdbRoomClient
+            )
+            _uiState.update {
+                it.copy(
+                    activeTab = RoomTab.PLAYER,
+                    isFullscreen = false,
+                    floatingChatMessages = emptyList(),
+                    sessionChatMessages = emptyList(),
+                    activePrivateChatPartnerId = null,
+                    privateChatDraft = "",
+                    unreadPrivateCountsByChatId = emptyMap(),
+                    totalUnreadPrivateMessages = 0,
+                    snackbarMessage = "Você entrou na sala \"${room.displayRoomName}\"."
                 )
-                _uiState.update {
-                    it.copy(
-                        activeTab = RoomTab.PLAYER,
-                        isFullscreen = false,
-                        snackbarMessage = "Conectado à sala ${room.roomCode} como Convidado."
-                    )
-                }
-                room.mediaSource?.takeIf { it.url.isNotBlank() }?.let { media ->
-                    playbackService?.loadMedia(
-                        url = media.url,
-                        title = media.title,
-                        playWhenReady = room.isPlaying,
-                        startPositionMs = room.positionMs
-                    )
-                }
             }
-            .onFailure { err ->
-                showMessage(err.message ?: "Não foi possível entrar na sala.")
+            room.mediaSource?.takeIf { it.url.isNotBlank() }?.let { media ->
+                playbackService?.loadMedia(
+                    url = media.url,
+                    title = media.title,
+                    playWhenReady = room.isPlaying,
+                    startPositionMs = room.positionMs,
+                    httpHeaders = media.headers,
+                    explicitMimeType = media.mimeType
+                )
             }
+        }.onFailure { err ->
+            showMessage(err.message ?: "Não foi possível entrar na sala.")
+        }
     }
 
     fun leaveRoom() {
         val room = _uiState.value.roomState
         stopPushToTalk()
         if (room != null) {
-            rtdbRoomClient.removeParticipant(room.roomCode, room.localUserId)
+            rtdbRoomClient.clearParticipantPresence(room.roomCode, room.localUserId)
+            if (room.isPublic) {
+                if (room.isLocalUserHost) {
+                    rtdbRoomClient.removePublicRoom(room.roomCode)
+                } else {
+                    val remaining = (room.participants.size - 1).coerceAtLeast(1)
+                    rtdbRoomClient.updatePublicRoomParticipantCount(room.roomCode, remaining)
+                }
+            }
         }
         p2pSessionManager.stopSession()
         playbackService?.clearMedia()
@@ -245,40 +566,228 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         repository.leaveRoom()
         remoteVoiceDecayJobs.values.forEach { it.cancel() }
         remoteVoiceDecayJobs.clear()
+        probedCandidateUrls.clear()
+        readPrivateMessageIds.clear()
+        lastPublishedPublicCount = -1
         _uiState.update {
             it.copy(
                 isFullscreen = false,
                 activeTab = RoomTab.PLAYER,
-                detectedStreams = emptyList()
+                detectedStreams = emptyList(),
+                floatingChatMessages = emptyList(),
+                sessionChatMessages = emptyList(),
+                chatDraft = "",
+                privateChatThreads = emptyMap(),
+                unreadPrivateCountsByChatId = emptyMap(),
+                totalUnreadPrivateMessages = 0,
+                activePrivateChatPartnerId = null,
+                privateChatDraft = ""
             )
         }
     }
 
+    // ---- Navigation & Player Visual State ----
+
     fun selectTab(tab: RoomTab) {
         _uiState.update { it.copy(activeTab = tab) }
+        if (tab == RoomTab.PRIVATE_SPACE) {
+            val partnerId = _uiState.value.activePrivateChatPartnerId
+            if (partnerId != null) {
+                markPrivateChatAsRead(partnerId)
+            }
+        }
     }
 
     fun enterFullscreen() {
         _uiState.update { it.copy(isFullscreen = true) }
     }
 
-    fun exitFullscreen(goToPrivateTab: Boolean = false) {
+    fun exitFullscreen() {
+        _uiState.update { it.copy(isFullscreen = false) }
+    }
+
+    fun cycleVideoResizeMode() {
         _uiState.update {
             it.copy(
-                isFullscreen = false,
-                activeTab = if (goToPrivateTab) RoomTab.PRIVATE_SPACE else it.activeTab
+                videoResizeMode = it.videoResizeMode.next(),
+                resizeBadgeTick = it.resizeBadgeTick + 1
             )
         }
     }
 
-    fun toggleVideoResizeMode() {
-        _uiState.update { it.copy(isVideoZoomFill = !it.isVideoZoomFill) }
+    // ---- Room Overlay Chat ----
+
+    fun updateChatDraft(text: String) {
+        _uiState.update { it.copy(chatDraft = text.take(240)) }
     }
+
+    fun sendChatMessage(overrideText: String? = null) {
+        val room = _uiState.value.roomState ?: return
+        if (!room.canLocalUserChat) {
+            showMessage("Você não tem permissão para digitar no chat desta sala.")
+            return
+        }
+        val rawText = (overrideText ?: _uiState.value.chatDraft).trim()
+        if (rawText.isEmpty()) return
+
+        val senderName = room.localParticipant?.name
+            ?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.currentUser?.username
+            ?: "Você"
+
+        val message = RoomChatMessage(
+            id = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+            senderId = room.localUserId,
+            senderName = senderName,
+            text = rawText,
+            timestamp = System.currentTimeMillis()
+        )
+
+        if (overrideText == null) {
+            _uiState.update { it.copy(chatDraft = "") }
+        }
+
+        enqueueFloatingChatMessage(message)
+        _uiState.update { state ->
+            val merged = (state.sessionChatMessages + message)
+                .associateBy { it.id }
+                .values
+                .sortedBy { it.timestamp }
+            state.copy(sessionChatMessages = merged)
+        }
+        rtdbRoomClient.sendChatMessage(room.roomCode, message)
+    }
+
+    fun dismissFloatingChatMessage(messageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                floatingChatMessages = state.floatingChatMessages.filterNot { it.id == messageId }
+            )
+        }
+    }
+
+    private fun enqueueFloatingChatMessage(message: RoomChatMessage) {
+        _uiState.update { state ->
+            if (state.floatingChatMessages.any { it.id == message.id }) {
+                state
+            } else {
+                state.copy(
+                    floatingChatMessages = (state.floatingChatMessages + message).takeLast(3)
+                )
+            }
+        }
+    }
+
+    // ---- 1-on-1 Private Chat (Privado Tab) ----
+
+    fun openPrivateChat(partnerId: String) {
+        _uiState.update {
+            it.copy(
+                activePrivateChatPartnerId = partnerId,
+                privateChatDraft = ""
+            )
+        }
+        markPrivateChatAsRead(partnerId)
+    }
+
+    fun closePrivateChat() {
+        _uiState.update {
+            it.copy(
+                activePrivateChatPartnerId = null,
+                privateChatDraft = ""
+            )
+        }
+    }
+
+    fun updatePrivateChatDraft(text: String) {
+        _uiState.update { it.copy(privateChatDraft = text.take(320)) }
+    }
+
+    fun sendPrivateChatMessage() {
+        val room = _uiState.value.roomState ?: return
+        val partnerId = _uiState.value.activePrivateChatPartnerId ?: return
+        val text = _uiState.value.privateChatDraft.trim()
+        if (text.isEmpty()) return
+
+        val chatId = buildPrivateChatId(room.localUserId, partnerId)
+        val senderName = room.localParticipant?.name
+            ?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.currentUser?.username
+            ?: "Você"
+
+        val msg = PrivateChatMessage(
+            id = "dm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+            chatId = chatId,
+            senderId = room.localUserId,
+            senderName = senderName,
+            text = text,
+            timestamp = System.currentTimeMillis()
+        )
+        readPrivateMessageIds.add(msg.id)
+
+        // Optimistic local append
+        val updatedThreads = _uiState.value.privateChatThreads.toMutableMap()
+        val existing = updatedThreads[chatId].orEmpty()
+        updatedThreads[chatId] = (existing + msg).distinctBy { it.id }.sortedBy { it.timestamp }
+
+        _uiState.update {
+            it.copy(
+                privateChatDraft = "",
+                privateChatThreads = updatedThreads
+            )
+        }
+        rtdbRoomClient.sendPrivateMessage(room.roomCode, msg)
+    }
+
+    private fun markPrivateChatAsRead(partnerId: String) {
+        val room = _uiState.value.roomState ?: return
+        val chatId = buildPrivateChatId(room.localUserId, partnerId)
+        val messages = _uiState.value.privateChatThreads[chatId].orEmpty()
+        messages.forEach { readPrivateMessageIds.add(it.id) }
+        recomputePrivateUnreadCounts(_uiState.value.privateChatThreads)
+    }
+
+    private fun updatePrivateChatThreads(threads: Map<String, List<PrivateChatMessage>>) {
+        val state = _uiState.value
+        val room = state.roomState
+        if (room != null &&
+            state.activeTab == RoomTab.PRIVATE_SPACE &&
+            state.activePrivateChatPartnerId != null
+        ) {
+            val activeChatId = buildPrivateChatId(room.localUserId, state.activePrivateChatPartnerId)
+            threads[activeChatId].orEmpty().forEach { readPrivateMessageIds.add(it.id) }
+        }
+        recomputePrivateUnreadCounts(threads)
+    }
+
+    private fun recomputePrivateUnreadCounts(threads: Map<String, List<PrivateChatMessage>>) {
+        val localUid = _uiState.value.roomState?.localUserId.orEmpty()
+        val unreadMap = linkedMapOf<String, Int>()
+        var total = 0
+        threads.forEach { (chatId, messages) ->
+            val count = messages.count { msg ->
+                msg.senderId != localUid && msg.id !in readPrivateMessageIds
+            }
+            if (count > 0) {
+                unreadMap[chatId] = count
+                total += count
+            }
+        }
+        _uiState.update {
+            it.copy(
+                privateChatThreads = threads,
+                unreadPrivateCountsByChatId = unreadMap,
+                totalUnreadPrivateMessages = total
+            )
+        }
+    }
+
+    // ---- Media Sources & Playback Controls (Enforcing Granular Permissions) ----
 
     fun onLocalFilePicked(uri: Uri) {
         val room = _uiState.value.roomState ?: return
-        if (!room.canLocalUserControlMedia) {
-            showMessage("Controles bloqueados pelo anfitrião.")
+        if (!room.canLocalUserAddMedia) {
+            showMessage("Você não tem permissão para colocar vídeos ou mídias.")
             return
         }
 
@@ -291,11 +800,11 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
         val serverInfo = localHttpServer.serveFile(uri)
         if (!serverInfo.isRunning || serverInfo.loopbackUrl.isBlank()) {
-            showMessage("Não foi possível iniciar o servidor local.")
+            showMessage("Não foi possível carregar o arquivo selecionado.")
             return
         }
 
-        val addedBy = room.localParticipant?.name ?: _uiState.value.userNickname
+        val addedBy = room.localParticipant?.name ?: _uiState.value.currentUser?.username ?: "Você"
         val source = RoomMediaSource(
             url = serverInfo.loopbackUrl,
             lanShareUrl = serverInfo.lanUrl,
@@ -307,7 +816,12 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
         repository.setMediaSource(source)
             .onSuccess {
-                playbackService?.loadMedia(source.url, source.title, playWhenReady = true)
+                playbackService?.loadMedia(
+                    url = source.url,
+                    title = source.title,
+                    playWhenReady = true,
+                    explicitMimeType = source.mimeType
+                )
                 rtdbRoomClient.patchMediaSource(
                     roomId = room.roomCode,
                     source = source,
@@ -324,19 +838,34 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update {
                     it.copy(
                         activeTab = RoomTab.PLAYER,
-                        snackbarMessage = "Transmitindo arquivo local em sincronia P2P"
+                        snackbarMessage = "Arquivo carregado na sala: ${serverInfo.fileName}"
                     )
                 }
             }
             .onFailure { err ->
-                showMessage(err.message ?: "Sem permissão para trocar a mídia.")
+                showMessage(err.message ?: "Sem permissão para colocar vídeos ou mídias.")
             }
+    }
+
+    fun loadDetectedWebStream(stream: DetectedWebStream) {
+        val room = _uiState.value.roomState ?: return
+        if (!room.canLocalUserAddMedia) {
+            showMessage("Você não tem permissão para colocar vídeos ou mídias.")
+            return
+        }
+        applyValidatedWebStream(
+            room = room,
+            url = stream.url,
+            title = stream.title.ifBlank { inferTitleFromUrl(stream.url) },
+            mimeType = stream.mimeType ?: inferMimeType(stream.url),
+            headers = stream.headers
+        )
     }
 
     fun loadDirectMediaUrl(rawUrl: String, customTitle: String? = null) {
         val room = _uiState.value.roomState ?: return
-        if (!room.canLocalUserControlMedia) {
-            showMessage("Controles bloqueados pelo anfitrião.")
+        if (!room.canLocalUserAddMedia) {
+            showMessage("Você não tem permissão para colocar vídeos ou mídias.")
             return
         }
 
@@ -348,66 +877,114 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        val inferredTitle = customTitle?.takeIf { it.isNotBlank() }
-            ?: inferTitleFromUrl(trimmed)
-        val mime = inferMimeType(trimmed)
-        val addedBy = room.localParticipant?.name ?: _uiState.value.userNickname
+        viewModelScope.launch {
+            val probed = webStreamProbe.probe(
+                url = trimmed,
+                headers = emptyMap(),
+                allowFallbackOnNetworkError = true
+            )
+            if (probed == null) {
+                showMessage("Link não suportado diretamente. Abra o site na aba Web para encontrar o vídeo.")
+                return@launch
+            }
+            val currentRoom = _uiState.value.roomState ?: return@launch
+            val inferredTitle = customTitle?.takeIf { it.isNotBlank() }
+                ?: inferTitleFromUrl(probed.resolvedUrl)
+            applyValidatedWebStream(
+                room = currentRoom,
+                url = probed.resolvedUrl,
+                title = inferredTitle,
+                mimeType = probed.mimeType,
+                headers = probed.headers
+            )
+        }
+    }
+
+    private fun applyValidatedWebStream(
+        room: RoomState,
+        url: String,
+        title: String,
+        mimeType: String,
+        headers: Map<String, String>
+    ) {
+        val addedBy = room.localParticipant?.name ?: _uiState.value.currentUser?.username ?: "Você"
+        val shareableHeaders = WebStreamProbe.shareableHeaders(headers)
 
         val source = RoomMediaSource(
-            url = trimmed,
-            title = inferredTitle,
+            url = url,
+            title = title,
             type = MediaSourceType.WEB_STREAM,
-            mimeType = mime,
-            addedByName = addedBy
+            mimeType = mimeType,
+            addedByName = addedBy,
+            headers = headers
         )
 
         repository.setMediaSource(source)
             .onSuccess {
-                playbackService?.loadMedia(source.url, source.title, playWhenReady = true)
+                playbackService?.loadMedia(
+                    url = source.url,
+                    title = source.title,
+                    playWhenReady = true,
+                    httpHeaders = headers,
+                    explicitMimeType = mimeType
+                )
                 rtdbRoomClient.patchMediaSource(
                     roomId = room.roomCode,
-                    source = source,
+                    source = source.copy(headers = shareableHeaders),
                     isP2pLocal = false,
                     updatedBy = room.localUserId
                 )
                 p2pSessionManager.broadcastSyncCommand(
                     P2pProtocol.SyncCommand.ChangeMedia(
-                        url = trimmed,
-                        title = inferredTitle,
-                        mimeType = mime,
+                        url = url,
+                        title = title,
+                        mimeType = mimeType,
                         fileSize = -1L,
                         isP2pLocal = false,
                         addedByName = addedBy,
-                        senderId = room.localUserId
+                        senderId = room.localUserId,
+                        headers = shareableHeaders
                     )
                 )
                 _uiState.update {
                     it.copy(
                         activeTab = RoomTab.PLAYER,
-                        snackbarMessage = "Stream sincronizado na sala: $inferredTitle"
+                        snackbarMessage = "Vídeo sincronizado na sala: $title"
                     )
                 }
             }
             .onFailure { err ->
-                showMessage(err.message ?: "Sem permissão para trocar a mídia.")
+                showMessage(err.message ?: "Sem permissão para colocar vídeos ou mídias.")
             }
     }
 
-    fun onWebStreamDetected(url: String) {
+    fun onWebStreamDetected(url: String, headers: Map<String, String>) {
         val cleanUrl = url.trim()
-        val ext = extractMediaExtension(cleanUrl) ?: return
-        _uiState.update { state ->
-            if (state.detectedStreams.any { it.url == cleanUrl }) {
-                state
-            } else {
-                val detected = DetectedWebStream(
-                    url = cleanUrl,
-                    title = inferTitleFromUrl(cleanUrl),
-                    extension = ext.uppercase(Locale.US)
-                )
-                state.copy(
-                    detectedStreams = (listOf(detected) + state.detectedStreams).take(12)
-                )
+        if (cleanUrl.isBlank()) return
+        if (!probedCandidateUrls.add(cleanUrl)) return
+
+        viewModelScope.launch {
+            val probed = webStreamProbe.probe(
+                url = cleanUrl,
+                headers = headers,
+                allowFallbackOnNetworkError = false
+            ) ?: return@launch
+
+            _uiState.update { state ->
+                if (state.detectedStreams.any { it.url == probed.resolvedUrl }) {
+                    state
+                } else {
+                    val detected = DetectedWebStream(
+                        url = probed.resolvedUrl,
+                        title = inferTitleFromUrl(probed.resolvedUrl),
+                        extension = probed.badgeLabel,
+                        mimeType = probed.mimeType,
+                        headers = probed.headers
+                    )
+                    state.copy(
+                        detectedStreams = (listOf(detected) + state.detectedStreams).take(12)
+                    )
+                }
             }
         }
     }
@@ -417,13 +994,14 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearDetectedStreams() {
+        probedCandidateUrls.clear()
         _uiState.update { it.copy(detectedStreams = emptyList()) }
     }
 
     fun togglePlayPause() {
         val room = _uiState.value.roomState ?: return
-        if (!room.canLocalUserControlMedia) {
-            showMessage("Controles bloqueados pelo anfitrião.")
+        if (!room.canLocalUserPauseVideo) {
+            showMessage("Você não tem permissão para pausar ou controlar o vídeo.")
             return
         }
 
@@ -462,8 +1040,8 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
     fun seekTo(positionMs: Long) {
         val room = _uiState.value.roomState ?: return
-        if (!room.canLocalUserControlMedia) {
-            showMessage("Controles bloqueados pelo anfitrião.")
+        if (!room.canLocalUserPauseVideo) {
+            showMessage("Você não tem permissão para pausar ou controlar o vídeo.")
             return
         }
         val clamped = positionMs.coerceAtLeast(0L)
@@ -491,53 +1069,58 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         seekTo(target)
     }
 
-    fun setAllowGuestMediaControl(allowed: Boolean) {
+    // ---- Room Permissions & Moderation ----
+
+    fun updateRoomPermissions(permissions: RoomPermissions) {
         val room = _uiState.value.roomState ?: return
-        repository.setAllowGuestMediaControl(allowed)
-            .onSuccess {
-                rtdbRoomClient.patchGuestMediaControl(room.roomCode, allowed, room.localUserId)
-                p2pSessionManager.broadcastSyncCommand(
-                    P2pProtocol.SyncCommand.GuestControlPolicy(
-                        allowed = allowed,
-                        senderId = room.localUserId
-                    )
-                )
+        repository.updateRoomPermissions(permissions)
+            .onSuccess { updated ->
+                rtdbRoomClient.patchRoomPermissions(room.roomCode, updated, room.localUserId)
             }
             .onFailure { err ->
-                showMessage(err.message ?: "Apenas o anfitrião pode mudar esta opção.")
+                showMessage(err.message ?: "Sem permissão para alterar configurações.")
             }
     }
 
-    fun addGuestParticipant(name: String) {
+    fun updateParticipantOverrides(participantId: String, overrides: ParticipantPermissionOverrides) {
         val room = _uiState.value.roomState ?: return
-        repository.addParticipant(name, ParticipantRole.GUEST)
-            .onSuccess { added ->
-                rtdbRoomClient.upsertParticipant(room.roomCode, added)
-                showMessage("${added.name} adicionado à sala.")
+        repository.updateParticipantOverrides(participantId, overrides)
+            .onSuccess { updatedParticipant ->
+                rtdbRoomClient.upsertParticipant(room.roomCode, updatedParticipant)
             }
             .onFailure { err ->
-                showMessage(err.message ?: "Erro ao adicionar participante.")
+                showMessage(err.message ?: "Não foi possível alterar as permissões.")
+            }
+    }
+
+    fun setParticipantAdmin(participantId: String, makeAdmin: Boolean) {
+        val room = _uiState.value.roomState ?: return
+        repository.setParticipantAdminRole(participantId, makeAdmin)
+            .onSuccess { updatedParticipant ->
+                rtdbRoomClient.upsertParticipant(room.roomCode, updatedParticipant)
+                val label = if (makeAdmin) "${updatedParticipant.name} agora é Admin."
+                else "${updatedParticipant.name} voltou para Convidado."
+                showMessage(label)
+            }
+            .onFailure { err ->
+                showMessage(err.message ?: "Apenas o anfitrião pode definir administradores.")
             }
     }
 
     fun banParticipant(participantId: String) {
         val room = _uiState.value.roomState ?: return
-        val targetName = room.participants.firstOrNull { it.id == participantId }?.name ?: "Convidado"
         repository.banParticipant(participantId)
-            .onSuccess {
-                rtdbRoomClient.putBannedUser(
-                    room.roomCode,
-                    BannedUser(id = participantId, name = targetName)
-                )
+            .onSuccess { bannedRecord ->
+                rtdbRoomClient.putBannedUser(room.roomCode, bannedRecord)
                 p2pSessionManager.broadcastSyncCommand(
                     P2pProtocol.SyncCommand.BanUser(
-                        targetUserId = participantId,
-                        targetName = targetName,
+                        targetUserId = bannedRecord.id,
+                        targetName = bannedRecord.name,
                         senderId = room.localUserId
                     )
                 )
-                p2pSessionManager.disconnectPeer(participantId)
-                showMessage("Participante banido e desconectado imediatamente.")
+                p2pSessionManager.disconnectPeer(bannedRecord.id)
+                showMessage("${bannedRecord.name} foi banido da sala.")
             }
             .onFailure { err ->
                 showMessage(err.message ?: "Não foi possível banir o participante.")
@@ -556,29 +1139,59 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
     }
 
-    fun toggleParticipantSpeakingForTest(participantId: String) {
-        repository.toggleParticipantSpeaking(participantId)
-    }
+    // ---- Hold-to-Talk Voice ----
 
     fun hasRecordAudioPermission(): Boolean = pttRecorder.hasRecordPermission()
 
     fun startPushToTalk(): Boolean {
         val room = _uiState.value.roomState
+        if (room != null && !room.canLocalUserSpeak) {
+            showMessage("Você não tem permissão para falar no áudio desta sala.")
+            return false
+        }
+        lastSpeechSyncAtMs = 0L
         val started = pttRecorder.startRecording { pcmBytes, level ->
             repository.publishVoicePacket(pcmBytes, level)
             p2pSessionManager.broadcastPttVoicePacket(pcmBytes)
+
+            val activeRoom = _uiState.value.roomState
+            val now = System.currentTimeMillis()
+            if (activeRoom != null && now - lastSpeechSyncAtMs >= 100L) {
+                lastSpeechSyncAtMs = now
+                val normalizedLevel = level.coerceIn(0f, 1f)
+                rtdbRoomClient.patchParticipantSpeech(
+                    roomId = activeRoom.roomCode,
+                    participantId = activeRoom.localUserId,
+                    isSpeaking = true,
+                    speechLevel = normalizedLevel
+                )
+                p2pSessionManager.broadcastSyncCommand(
+                    P2pProtocol.SyncCommand.PttState(
+                        senderId = activeRoom.localUserId,
+                        senderName = activeRoom.localParticipant?.name
+                            ?: _uiState.value.currentUser?.username
+                            ?: "Você",
+                        isSpeaking = true,
+                        voiceLevel = normalizedLevel
+                    )
+                )
+            }
         }
         if (started && room != null) {
-            repository.setLocalSpeaking(isSpeaking = true, voiceLevel = 0.25f)
-            room.localParticipant?.let { self ->
-                rtdbRoomClient.upsertParticipant(room.roomCode, self.copy(isSpeaking = true, voiceLevel = 0.5f))
-            }
+            lastSpeechSyncAtMs = System.currentTimeMillis()
+            repository.setLocalSpeaking(isSpeaking = true, voiceLevel = 0.2f)
+            rtdbRoomClient.patchParticipantSpeech(
+                roomId = room.roomCode,
+                participantId = room.localUserId,
+                isSpeaking = true,
+                speechLevel = 0.2f
+            )
             p2pSessionManager.broadcastSyncCommand(
                 P2pProtocol.SyncCommand.PttState(
                     senderId = room.localUserId,
-                    senderName = room.localParticipant?.name ?: _uiState.value.userNickname,
+                    senderName = room.localParticipant?.name ?: _uiState.value.currentUser?.username ?: "Você",
                     isSpeaking = true,
-                    voiceLevel = 0.5f
+                    voiceLevel = 0.2f
                 )
             )
         }
@@ -587,16 +1200,21 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
     fun stopPushToTalk() {
         val room = _uiState.value.roomState
+        val wasRecording = _uiState.value.pttTelemetry.isTransmitting
+        lastSpeechSyncAtMs = 0L
         pttRecorder.stopRecording()
         repository.setLocalSpeaking(isSpeaking = false, voiceLevel = 0f)
-        if (room != null) {
-            room.localParticipant?.let { self ->
-                rtdbRoomClient.upsertParticipant(room.roomCode, self.copy(isSpeaking = false, voiceLevel = 0f))
-            }
+        if (room != null && wasRecording) {
+            rtdbRoomClient.patchParticipantSpeech(
+                roomId = room.roomCode,
+                participantId = room.localUserId,
+                isSpeaking = false,
+                speechLevel = 0f
+            )
             p2pSessionManager.broadcastSyncCommand(
                 P2pProtocol.SyncCommand.PttState(
                     senderId = room.localUserId,
-                    senderName = room.localParticipant?.name ?: _uiState.value.userNickname,
+                    senderName = room.localParticipant?.name ?: _uiState.value.currentUser?.username ?: "Você",
                     isSpeaking = false,
                     voiceLevel = 0f
                 )
@@ -605,36 +1223,13 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         audioRouteMonitor.refresh()
     }
 
-    fun updatePrivateNoteDraft(text: String) {
-        _uiState.update { it.copy(privateNoteDraft = text) }
-    }
-
-    fun savePrivateNote() {
-        val draft = _uiState.value.privateNoteDraft.trim()
-        if (draft.isEmpty()) return
-        val note = PrivateNote(
-            id = UUID.randomUUID().toString().take(8),
-            text = draft,
-            timestampLabel = timeFormat.format(Date())
-        )
-        _uiState.update {
-            it.copy(
-                privateNotes = listOf(note) + it.privateNotes,
-                privateNoteDraft = ""
-            )
-        }
-    }
-
-    fun deletePrivateNote(noteId: String) {
-        _uiState.update { state ->
-            state.copy(privateNotes = state.privateNotes.filterNot { it.id == noteId })
-        }
-    }
+    // ---- Sharing & Snackbars ----
 
     fun buildInviteShareText(): String {
         val room = _uiState.value.roomState ?: return ""
+        val deepLink = AppNetworkConfig.buildRoomDeepLink(room.roomCode)
         val mediaHint = room.mediaSource?.let { "\nAssistindo agora: ${it.title}" } ?: ""
-        return "Entre na minha sala no SyncWave!\nCódigo da sala: ${room.roomCode}$mediaHint\nÁudio Hi-Fi Bluetooth A2DP + Streaming P2P."
+        return "Entre na sala \"${room.displayRoomName}\" no SyncWave!\nCódigo: ${room.roomCode}\nLink direto: $deepLink$mediaHint"
     }
 
     fun showMessage(message: String) {
@@ -645,19 +1240,23 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
+    // ---- Remote Sync Handlers ----
+
     private fun handleRemoteRoomDocument(doc: RemoteRoomDocument) {
         val room = _uiState.value.roomState ?: return
 
         // Enforce ban immediately if local user appears in /rooms/{roomId}/banned
         if (doc.bannedUsers.any { it.id == room.localUserId }) {
             leaveRoom()
-            showMessage("Você foi banido da sala pelo anfitrião.")
+            showMessage("Você foi banido da sala.")
             return
         }
 
         repository.applyRemoteRoomDocument(
+            remoteRoomName = doc.roomName,
+            remoteIsPublic = doc.isPublic,
             remoteHostId = doc.hostId,
-            allowGuestMediaControl = doc.allowGuestMediaControl,
+            permissions = doc.permissions,
             isPlaying = doc.isPlaying,
             positionMs = doc.positionMs,
             mediaSource = doc.mediaSource,
@@ -665,7 +1264,14 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             remoteBannedUsers = doc.bannedUsers
         )
 
-        // Apply playback/media updates sent by another participant via /rooms/{roomId}.json
+        // Immediately stop voice transmission if speak permission was revoked
+        val updatedRoom = repository.roomState.value
+        if (updatedRoom != null && _uiState.value.pttTelemetry.isTransmitting && !updatedRoom.canLocalUserSpeak) {
+            stopPushToTalk()
+            showMessage("Seu áudio na sala foi desativado.")
+        }
+
+        // Apply playback/media updates sent by another participant
         if (doc.updatedBy.isNotBlank() &&
             doc.updatedBy != room.localUserId &&
             doc.updatedAtMs > lastAppliedRemoteUpdateAtMs
@@ -684,7 +1290,9 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                     url = remoteMedia.url,
                     title = remoteMedia.title,
                     playWhenReady = doc.isPlaying,
-                    startPositionMs = doc.positionMs
+                    startPositionMs = doc.positionMs,
+                    httpHeaders = remoteMedia.headers,
+                    explicitMimeType = remoteMedia.mimeType
                 )
             } else if (currentSnap.mediaUrl != null) {
                 if (abs(currentSnap.currentPositionMs - doc.positionMs) > 1_200L) {
@@ -707,12 +1315,6 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 val role = if (room.isLocalUserHost) ParticipantRole.GUEST else ParticipantRole.HOST
                 repository.upsertRemoteParticipant(event.peerId, event.peerName, role)
                 if (room.isLocalUserHost) {
-                    p2pSessionManager.broadcastSyncCommand(
-                        P2pProtocol.SyncCommand.GuestControlPolicy(
-                            allowed = room.allowGuestMediaControl,
-                            senderId = room.localUserId
-                        )
-                    )
                     room.mediaSource?.let { media ->
                         if (media.type != MediaSourceType.LOCAL_HTTP) {
                             p2pSessionManager.broadcastSyncCommand(
@@ -723,7 +1325,8 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                                     fileSize = -1L,
                                     isP2pLocal = false,
                                     addedByName = media.addedByName,
-                                    senderId = room.localUserId
+                                    senderId = room.localUserId,
+                                    headers = WebStreamProbe.shareableHeaders(media.headers)
                                 )
                             )
                         }
@@ -732,24 +1335,30 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
 
             is P2pInboundEvent.PeerDisconnected -> {
-                repository.removeRemoteParticipant(event.peerId)
+                // Presence removal is handled authoritatively by Firebase onDisconnect()
             }
 
             is P2pInboundEvent.RemoteLocalFileReady -> {
+                val effectiveMime = if (event.meta.fileName.lowercase(Locale.US).endsWith(".mkv")) {
+                    "video/x-matroska"
+                } else {
+                    event.meta.mimeType
+                }
                 val source = RoomMediaSource(
                     url = event.localProxyUrl,
                     title = event.meta.fileName,
                     type = MediaSourceType.LOCAL_HTTP,
-                    mimeType = event.meta.mimeType,
+                    mimeType = effectiveMime,
                     addedByName = event.meta.addedByName
                 )
                 repository.applyRemoteMediaSource(source)
                 playbackService?.loadMedia(
                     url = event.localProxyUrl,
                     title = event.meta.fileName,
-                    playWhenReady = true
+                    playWhenReady = true,
+                    explicitMimeType = effectiveMime
                 )
-                showMessage("Streaming P2P iniciado: ${event.meta.fileName}")
+                showMessage("Reproduzindo arquivo da sala: ${event.meta.fileName}")
             }
 
             is P2pInboundEvent.RemoteVoiceActivity -> {
@@ -767,8 +1376,15 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         fromPeerId: String,
         cmd: P2pProtocol.SyncCommand
     ) {
-        val isFromHost = fromPeerId == room.hostId || !room.isLocalUserHost
-        val isMediaCommandAllowed = isFromHost || room.allowGuestMediaControl
+        val sender = room.participants.firstOrNull { it.id == fromPeerId }
+        val canSenderPause = fromPeerId == room.hostId ||
+            !room.isLocalUserHost ||
+            (sender != null && room.canParticipantPauseVideo(sender)) ||
+            room.permissions.everyoneCanPause
+        val canSenderAddMedia = fromPeerId == room.hostId ||
+            !room.isLocalUserHost ||
+            (sender != null && room.canParticipantAddMedia(sender)) ||
+            room.permissions.everyoneCanAddMedia
 
         when (cmd) {
             is P2pProtocol.SyncCommand.PeerHello -> {
@@ -780,7 +1396,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
 
             is P2pProtocol.SyncCommand.Play -> {
-                if (!isMediaCommandAllowed) return
+                if (!canSenderPause) return
                 playbackService?.seekTo(cmd.positionMs)
                 playbackService?.play()
                 repository.applyRemotePlayback(isPlaying = true, positionMs = cmd.positionMs)
@@ -788,7 +1404,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
 
             is P2pProtocol.SyncCommand.Pause -> {
-                if (!isMediaCommandAllowed) return
+                if (!canSenderPause) return
                 playbackService?.seekTo(cmd.positionMs)
                 playbackService?.pause()
                 repository.applyRemotePlayback(isPlaying = false, positionMs = cmd.positionMs)
@@ -796,7 +1412,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
 
             is P2pProtocol.SyncCommand.Seek -> {
-                if (!isMediaCommandAllowed) return
+                if (!canSenderPause) return
                 playbackService?.seekTo(cmd.positionMs)
                 repository.applyRemotePlayback(
                     isPlaying = _uiState.value.playback.isPlaying,
@@ -806,31 +1422,36 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             }
 
             is P2pProtocol.SyncCommand.ChangeMedia -> {
-                if (!isMediaCommandAllowed) return
+                if (!canSenderAddMedia) return
                 if (!cmd.isP2pLocal && cmd.url.isNotBlank()) {
                     val source = RoomMediaSource(
                         url = cmd.url,
                         title = cmd.title,
                         type = MediaSourceType.WEB_STREAM,
                         mimeType = cmd.mimeType,
-                        addedByName = cmd.addedByName
+                        addedByName = cmd.addedByName,
+                        headers = cmd.headers
                     )
                     repository.applyRemoteMediaSource(source)
-                    playbackService?.loadMedia(cmd.url, cmd.title, playWhenReady = true)
+                    playbackService?.loadMedia(
+                        url = cmd.url,
+                        title = cmd.title,
+                        playWhenReady = true,
+                        httpHeaders = cmd.headers,
+                        explicitMimeType = cmd.mimeType
+                    )
                     if (room.isLocalUserHost) p2pSessionManager.broadcastSyncCommand(cmd)
                 }
             }
 
             is P2pProtocol.SyncCommand.GuestControlPolicy -> {
-                if (!room.isLocalUserHost) {
-                    repository.applyRemoteGuestControlPolicy(cmd.allowed)
-                }
+                // Granular permissions are synced authoritatively via RTDB rooms/{code}/state/permissions
             }
 
             is P2pProtocol.SyncCommand.BanUser -> {
                 if (cmd.targetUserId == room.localUserId) {
                     leaveRoom()
-                    showMessage("Você foi banido da sala pelo anfitrião.")
+                    showMessage("Você foi banido da sala.")
                 } else {
                     repository.removeRemoteParticipant(cmd.targetUserId)
                 }
@@ -857,21 +1478,6 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun extractMediaExtension(url: String): String? {
-        val clean = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
-        val extensions = listOf(".m3u8", ".mp4", ".mp3", ".webm", ".mkv", ".m4a", ".aac", ".ogg")
-        val matched = extensions.firstOrNull { clean.endsWith(it) }
-        if (matched != null) return matched.removePrefix(".")
-        val lowerFull = url.lowercase(Locale.US)
-        return when {
-            lowerFull.contains(".m3u8") -> "m3u8"
-            lowerFull.contains(".mp4") -> "mp4"
-            lowerFull.contains(".mp3") -> "mp3"
-            lowerFull.contains(".webm") -> "webm"
-            else -> null
-        }
-    }
-
     private fun inferTitleFromUrl(url: String): String {
         val segment = runCatching {
             Uri.parse(url).lastPathSegment
@@ -879,13 +1485,14 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         return segment
             ?.substringBefore('?')
             ?.takeIf { it.isNotBlank() && it.length <= 64 }
-            ?: "Stream Web"
+            ?: "Vídeo Web"
     }
 
     private fun inferMimeType(url: String): String {
         val lower = url.lowercase(Locale.US)
         return when {
             lower.contains(".m3u8") -> "application/x-mpegURL"
+            lower.contains(".mpd") -> "application/dash+xml"
             lower.contains(".mp3") -> "audio/mpeg"
             lower.contains(".webm") -> "video/webm"
             lower.contains(".mkv") -> "video/x-matroska"
@@ -894,9 +1501,17 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        val room = _uiState.value.roomState
+        if (room != null) {
+            rtdbRoomClient.clearParticipantPresence(room.roomCode, room.localUserId)
+            if (room.isPublic && room.isLocalUserHost) {
+                rtdbRoomClient.removePublicRoom(room.roomCode)
+            }
+        }
         pttRecorder.stopRecording()
         audioRouteMonitor.stop()
         localHttpServer.stop()
+        rtdbRoomClient.stopObservingPublicRooms()
         rtdbRoomClient.disconnect()
         p2pSessionManager.release()
         super.onCleared()

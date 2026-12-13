@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -75,7 +77,22 @@ import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SignalEmerald
 import java.util.Locale
 
-private val MEDIA_EXTENSIONS = listOf(".m3u8", ".mp4", ".mp3", ".webm", ".mkv", ".m4a", ".aac")
+private val DIRECT_MEDIA_EXTENSIONS = listOf(
+    ".m3u8", ".mpd", ".mp4", ".m4v", ".mkv", ".webm", ".mp3", ".m4a", ".aac", ".ogg", ".flac"
+)
+
+private val IGNORED_WEB_ASSET_EXTENSIONS = listOf(
+    ".html", ".htm", ".xhtml", ".php", ".asp", ".aspx", ".jsp",
+    ".js", ".mjs", ".css", ".map", ".json", ".xml",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".ts", ".m4s", ".cmfv", ".cmfa", ".vtt", ".srt"
+)
+
+private val STREAM_URL_HINTS = listOf(
+    "m3u8", "mpd", "master", "playlist", "manifest", "chunklist",
+    "/hls/", "/dash/", "videoplayback", "/stream/", "mime=video", "mime=audio"
+)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -85,14 +102,16 @@ fun WebBrowserTabContent(
     canControlMedia: Boolean,
     isHost: Boolean,
     onUrlChanged: (String) -> Unit,
-    onStreamDetected: (String) -> Unit,
-    onSendStreamToRoom: (url: String, title: String) -> Unit,
+    onStreamDetected: (url: String, headers: Map<String, String>) -> Unit,
+    onSendStreamToRoom: (DetectedWebStream) -> Unit,
     onClearDetectedStreams: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var addressBarText by remember { mutableStateOf(initialUrl) }
     var pageProgress by remember { mutableIntStateOf(100) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val latestPageUrl = remember { java.util.concurrent.atomic.AtomicReference(initialUrl) }
+    val cachedUserAgent = remember { java.util.concurrent.atomic.AtomicReference("") }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val currentOnStreamDetected by rememberUpdatedState(onStreamDetected)
@@ -132,7 +151,7 @@ fun WebBrowserTabContent(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Navegação privada do anfitrião • Sua tela não é visível aos convidados",
+                    text = "Navegador da sala • Apenas o vídeo enviado aparece para todos",
                     style = MaterialTheme.typography.labelSmall,
                     color = SignalEmerald,
                     maxLines = 1,
@@ -316,7 +335,7 @@ fun WebBrowserTabContent(
                                 }
 
                                 Button(
-                                    onClick = { onSendStreamToRoom(stream.url, stream.title) },
+                                    onClick = { onSendStreamToRoom(stream) },
                                     enabled = canControlMedia,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     shape = RoundedCornerShape(10.dp),
@@ -337,10 +356,12 @@ fun WebBrowserTabContent(
             }
         }
 
-        // Embedded WebView with Media Stream Sniffer
+        // Embedded WebView with Media Stream Sniffer & Header/Cookie Capture
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -351,6 +372,8 @@ fun WebBrowserTabContent(
                         loadWithOverviewMode = true
                         useWideViewPort = true
                     }
+                    cachedUserAgent.set(settings.userAgentString.orEmpty())
+
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             pageProgress = newProgress
@@ -361,10 +384,24 @@ fun WebBrowserTabContent(
                             view: WebView?,
                             request: WebResourceRequest?
                         ): WebResourceResponse? {
-                            val reqUrl = request?.url?.toString()
-                            if (reqUrl != null && isMediaStreamUrl(reqUrl)) {
-                                mainHandler.post {
-                                    currentOnStreamDetected(reqUrl)
+                            if (request != null) {
+                                val reqUrl = request.url?.toString()
+                                val reqHeaders = request.requestHeaders ?: emptyMap()
+                                if (reqUrl != null && isMediaCandidateRequest(
+                                        url = reqUrl,
+                                        isForMainFrame = request.isForMainFrame,
+                                        requestHeaders = reqHeaders
+                                    )
+                                ) {
+                                    val capturedHeaders = buildCapturedHeaders(
+                                        targetUrl = reqUrl,
+                                        requestHeaders = reqHeaders,
+                                        fallbackReferer = latestPageUrl.get(),
+                                        fallbackUserAgent = cachedUserAgent.get()
+                                    )
+                                    mainHandler.post {
+                                        currentOnStreamDetected(reqUrl, capturedHeaders)
+                                    }
                                 }
                             }
                             return super.shouldInterceptRequest(view, request)
@@ -372,9 +409,20 @@ fun WebBrowserTabContent(
 
                         override fun onLoadResource(view: WebView?, url: String?) {
                             super.onLoadResource(view, url)
-                            if (url != null && isMediaStreamUrl(url)) {
+                            if (url != null && isMediaCandidateRequest(
+                                    url = url,
+                                    isForMainFrame = false,
+                                    requestHeaders = emptyMap()
+                                )
+                            ) {
+                                val capturedHeaders = buildCapturedHeaders(
+                                    targetUrl = url,
+                                    requestHeaders = emptyMap(),
+                                    fallbackReferer = latestPageUrl.get(),
+                                    fallbackUserAgent = cachedUserAgent.get()
+                                )
                                 mainHandler.post {
-                                    currentOnStreamDetected(url)
+                                    currentOnStreamDetected(url, capturedHeaders)
                                 }
                             }
                         }
@@ -382,6 +430,7 @@ fun WebBrowserTabContent(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             if (!url.isNullOrBlank()) {
+                                latestPageUrl.set(url)
                                 addressBarText = url
                                 currentOnUrlChanged(url)
                             }
@@ -405,12 +454,106 @@ fun WebBrowserTabContent(
     }
 }
 
-private fun isMediaStreamUrl(url: String): Boolean {
+private fun isMediaCandidateRequest(
+    url: String,
+    isForMainFrame: Boolean,
+    requestHeaders: Map<String, String>
+): Boolean {
+    if (!url.startsWith("http://", ignoreCase = true) &&
+        !url.startsWith("https://", ignoreCase = true)
+    ) {
+        return false
+    }
+
     val lower = url.lowercase(Locale.US)
     val pathOnly = lower.substringBefore('?').substringBefore('#')
-    if (MEDIA_EXTENSIONS.any { pathOnly.endsWith(it) }) return true
-    return lower.contains(".m3u8") ||
-        lower.contains(".mp4") ||
-        lower.contains(".mp3") ||
-        lower.contains(".webm")
+
+    // Never pass HTML embed pages, iframes, scripts, stylesheets, images, or individual HLS segments
+    if (IGNORED_WEB_ASSET_EXTENSIONS.any { pathOnly.endsWith(it) }) {
+        return false
+    }
+
+    val acceptHeader = requestHeaders.entries
+        .firstOrNull { it.key.equals("Accept", ignoreCase = true) }
+        ?.value
+        ?.lowercase(Locale.US)
+        .orEmpty()
+
+    val hasDirectMediaExtension = DIRECT_MEDIA_EXTENSIONS.any { pathOnly.endsWith(it) }
+
+    // Ignore HTML document/iframe navigations unless pointing directly at a media file
+    if ((isForMainFrame || acceptHeader.contains("text/html") || acceptHeader.contains("application/xhtml")) &&
+        !hasDirectMediaExtension
+    ) {
+        return false
+    }
+
+    if (hasDirectMediaExtension) return true
+
+    if (acceptHeader.contains("video/") ||
+        acceptHeader.contains("audio/") ||
+        acceptHeader.contains("mpegurl") ||
+        acceptHeader.contains("dash+xml")
+    ) {
+        return true
+    }
+
+    return STREAM_URL_HINTS.any { lower.contains(it) }
+}
+
+private fun buildCapturedHeaders(
+    targetUrl: String,
+    requestHeaders: Map<String, String>,
+    fallbackReferer: String?,
+    fallbackUserAgent: String
+): Map<String, String> {
+    val result = linkedMapOf<String, String>()
+
+    val ua = requestHeaders.entries
+        .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+        ?.value
+        ?.takeIf { it.isNotBlank() }
+        ?: fallbackUserAgent.takeIf { it.isNotBlank() }
+    if (ua != null) {
+        result["User-Agent"] = ua
+    }
+
+    val referer = requestHeaders.entries
+        .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+        ?.value
+        ?.takeIf { it.isNotBlank() }
+        ?: fallbackReferer?.takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        }
+    if (referer != null) {
+        result["Referer"] = referer
+    }
+
+    val origin = requestHeaders.entries
+        .firstOrNull { it.key.equals("Origin", ignoreCase = true) }
+        ?.value
+        ?.takeIf { it.isNotBlank() }
+        ?: referer?.let { extractOrigin(it) }
+    if (origin != null) {
+        result["Origin"] = origin
+    }
+
+    val cookie = runCatching {
+        CookieManager.getInstance().getCookie(targetUrl)
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+    if (cookie != null) {
+        result["Cookie"] = cookie
+    }
+
+    return result
+}
+
+private fun extractOrigin(url: String): String? {
+    return runCatching {
+        val parsed = Uri.parse(url)
+        val scheme = parsed.scheme ?: return null
+        val host = parsed.host ?: return null
+        val port = parsed.port
+        if (port > 0) "$scheme://$host:$port" else "$scheme://$host"
+    }.getOrNull()
 }

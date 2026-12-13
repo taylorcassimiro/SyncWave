@@ -6,23 +6,32 @@ import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,10 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -52,39 +59,70 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.audio.PttTelemetryState
+import com.example.data.RoomChatMessage
 import com.example.data.RoomParticipant
+import com.example.data.VideoResizeMode
 import com.example.ui.components.CompactOverlayPttButton
 import com.example.ui.components.PulsingSpeakingDot
+import com.example.ui.components.RaveFloatingChatOverlay
+import com.example.ui.components.ResizeModeIndicatorBadge
+import com.example.ui.components.RoomChatInputBar
+import com.example.ui.components.toExoPlayerResizeMode
+import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.SignalEmerald
 import kotlinx.coroutines.delay
 
 /**
- * 100% Borderless Fullscreen Video Mode with Discord-style minimal overlays:
- * - System bars hidden via WindowInsetsControllerCompat
- * - LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES for true edge-to-edge display
- * - Top-left: minimalist transparent vertical participant list with pulsing green PTT indicators
- * - Bottom-right: compact semi-transparent PTT button + discreet exit fullscreen button,
- *   auto-dimming after 3 seconds of inactivity.
+ * Cinema Fullscreen Video Player:
+ * - Tap anywhere on the video toggles all HUD controls on/off.
+ * - Controls auto-hide after 3.5 seconds of inactivity (except while holding mic or typing in chat).
+ * - When visible: large centered Play/Pause button (permission-gated), aspect-ratio toggle,
+ *   chat toggle, hold-to-talk mic button, participants indicator, and exit fullscreen button.
+ * - When hidden: EVERY UI element is hidden EXCEPT incoming floating chat message pills.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun FullscreenPlayerOverlay(
     exoPlayer: ExoPlayer?,
+    isPlaying: Boolean,
     participants: List<RoomParticipant>,
     pttTelemetry: PttTelemetryState,
-    isZoomFill: Boolean,
+    canPauseVideo: Boolean,
+    canChat: Boolean,
+    canSpeak: Boolean,
+    videoResizeMode: VideoResizeMode,
+    resizeBadgeTick: Int,
+    floatingChatMessages: List<RoomChatMessage>,
+    chatDraft: String,
+    onTogglePlayPause: () -> Unit,
+    onCycleResizeMode: () -> Unit,
+    onChatDraftChange: (String) -> Unit,
+    onSendChatMessage: () -> Unit,
+    onDismissChatMessage: (String) -> Unit,
     onPttStart: () -> Unit,
     onPttEnd: () -> Unit,
     onExitFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var showControls by remember { mutableStateOf(true) }
+    var showChatInput by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    fun touchControls() {
+        showControls = true
+        interactionTick = System.currentTimeMillis()
+    }
 
     BackHandler(enabled = true) {
-        onExitFullscreen()
+        if (showChatInput) {
+            showChatInput = false
+            interactionTick = System.currentTimeMillis()
+        } else {
+            onExitFullscreen()
+        }
     }
 
     // Configure 100% borderless immersive fullscreen + cutout short edges
@@ -121,62 +159,32 @@ fun FullscreenPlayerOverlay(
         }
     }
 
-    // Auto-fade bottom-right controls after 3 seconds without touch
-    var lastTouchTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var isIdleDimmed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(lastTouchTimestamp, pttTelemetry.isTransmitting) {
-        if (pttTelemetry.isTransmitting) {
-            isIdleDimmed = false
-        } else {
-            isIdleDimmed = false
-            delay(3_000L)
-            isIdleDimmed = true
+    // Auto-hide HUD controls after 3.5 seconds of inactivity (unless holding mic or typing in chat)
+    LaunchedEffect(showControls, interactionTick, pttTelemetry.isTransmitting, showChatInput) {
+        if (showControls && !pttTelemetry.isTransmitting && !showChatInput) {
+            delay(3_500L)
+            showControls = false
         }
     }
-
-    val controlsAlpha by animateFloatAsState(
-        targetValue = when {
-            pttTelemetry.isTransmitting -> 0.96f
-            isIdleDimmed -> 0.24f
-            else -> 0.86f
-        },
-        animationSpec = tween(durationMillis = 380),
-        label = "fullscreen_controls_alpha"
-    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    lastTouchTimestamp = System.currentTimeMillis()
-                }
-            }
     ) {
-        // 100% Fullscreen Video Surface
+        // Fullscreen Video Surface (defaults to RESIZE_MODE_FIT so video is never cropped)
         if (exoPlayer != null) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
-                        resizeMode = if (isZoomFill) {
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        } else {
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        }
+                        resizeMode = videoResizeMode.toExoPlayerResizeMode()
                         keepScreenOn = true
                         player = exoPlayer
                     }
                 },
                 update = { view ->
-                    view.resizeMode = if (isZoomFill) {
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    } else {
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
+                    view.resizeMode = videoResizeMode.toExoPlayerResizeMode()
                     if (view.player !== exoPlayer) {
                         view.player = exoPlayer
                     }
@@ -188,83 +196,242 @@ fun FullscreenPlayerOverlay(
             )
         }
 
-        // Top-Left ONLY: Minimalist transparent vertical participant list (Discord style)
-        Column(
+        // Fullscreen tap surface behind HUD controls: tapping anywhere toggles all HUD controls on/off
+        Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 18.dp, top = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            if (showControls) {
+                                showControls = false
+                                showChatInput = false
+                            } else {
+                                touchControls()
+                            }
+                        }
+                    )
+                }
+                .testTag("fullscreen_tap_surface")
+        )
+
+        // All Cinema HUD Controls (completely hidden when showControls == false)
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier.fillMaxSize()
         ) {
-            participants.forEach { participant ->
-                val speaking = participant.isSpeaking
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.22f))
+            ) {
+                // Top-Left: Compact participant speaking list
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 18.dp, top = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    participants.forEach { participant ->
+                        val speaking = participant.isSpeaking
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (speaking) SignalEmerald.copy(alpha = 0.24f)
+                                    else Color.Black.copy(alpha = 0.42f)
+                                )
+                                .border(
+                                    width = if (speaking) 1.dp else 0.5.dp,
+                                    color = if (speaking) SignalEmerald else Color.White.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            PulsingSpeakingDot(isSpeaking = speaking)
+                            Text(
+                                text = participant.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (speaking) Color.White else Color.White.copy(alpha = 0.85f),
+                                fontWeight = if (speaking) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // Center: Large Play / Pause button (shown when user has pause permission)
+                if (canPauseVideo) {
+                    IconButton(
+                        onClick = {
+                            touchControls()
+                            onTogglePlayPause()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(1.5.dp, AcousticCyan.copy(alpha = 0.75f), CircleShape)
+                            .testTag("fullscreen_center_play_pause_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pausar vídeo" else "Reproduzir vídeo",
+                            tint = Color.White,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+
+                // Center-Top: Resize Mode indicator ("Modo: Ajustar" / "Zoom" / "Esticar")
+                ResizeModeIndicatorBadge(
+                    mode = videoResizeMode,
+                    triggerTick = resizeBadgeTick,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp)
+                )
+
+                // Bottom-Right HUD: Chat toggle + Aspect Ratio toggle + Exit Fullscreen + Mic
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (speaking) SignalEmerald.copy(alpha = 0.22f)
-                            else Color.Black.copy(alpha = 0.28f)
-                        )
-                        .border(
-                            width = if (speaking) 1.dp else 0.5.dp,
-                            color = if (speaking) SignalEmerald else Color.White.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 20.dp,
+                            bottom = if (showChatInput) 82.dp else 22.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PulsingSpeakingDot(isSpeaking = speaking)
-                    Text(
-                        text = participant.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (speaking) Color.White else Color.White.copy(alpha = 0.78f),
-                        fontWeight = if (speaking) FontWeight.Bold else FontWeight.Medium
+                    IconButton(
+                        onClick = {
+                            touchControls()
+                            showChatInput = !showChatInput
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (showChatInput) AcousticCyan.copy(alpha = 0.28f)
+                                else Color.Black.copy(alpha = 0.56f)
+                            )
+                            .border(
+                                1.dp,
+                                if (showChatInput) AcousticCyan else Color.White.copy(alpha = 0.30f),
+                                CircleShape
+                            )
+                            .testTag("fullscreen_chat_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (showChatInput) Icons.Filled.Close else Icons.Filled.ChatBubbleOutline,
+                            contentDescription = if (showChatInput) "Fechar chat" else "Abrir chat na tela cheia",
+                            tint = if (showChatInput) AcousticCyan else Color.White,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            touchControls()
+                            onCycleResizeMode()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.56f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .testTag("fullscreen_aspect_ratio_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AspectRatio,
+                            contentDescription = "Alternar proporção (${videoResizeMode.label})",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            touchControls()
+                            onExitFullscreen()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.56f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .testTag("exit_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FullscreenExit,
+                            contentDescription = "Sair da Tela Cheia",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    CompactOverlayPttButton(
+                        telemetry = pttTelemetry,
+                        enabled = canSpeak,
+                        onPressStart = {
+                            touchControls()
+                            onPttStart()
+                        },
+                        onPressEnd = {
+                            touchControls()
+                            onPttEnd()
+                        }
+                    )
+                }
+
+                // Compact Translucent Chat Input Bar at Bottom when toggled in Fullscreen
+                AnimatedVisibility(
+                    visible = showChatInput,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    RoomChatInputBar(
+                        value = chatDraft,
+                        onValueChange = {
+                            touchControls()
+                            onChatDraftChange(it)
+                        },
+                        onSend = {
+                            touchControls()
+                            onSendChatMessage()
+                        },
+                        isTranslucentHud = true,
+                        inputTestTag = "fullscreen_chat_input",
+                        sendTestTag = "fullscreen_chat_send_button",
+                        enabled = canChat
                     )
                 }
             }
         }
 
-        // Bottom-Right ONLY: Compact semi-transparent PTT button + discreet Exit Fullscreen button
-        Row(
+        // Bottom-Left: Incoming floating chat pills — ONLY element kept visible when controls are hidden
+        RaveFloatingChatOverlay(
+            messages = floatingChatMessages,
+            onMessageExpired = onDismissChatMessage,
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 22.dp)
-                .alpha(controlsAlpha),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            IconButton(
-                onClick = {
-                    lastTouchTimestamp = System.currentTimeMillis()
-                    onExitFullscreen()
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .testTag("exit_fullscreen_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.FullscreenExit,
-                    contentDescription = "Sair da Tela Cheia",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                .align(Alignment.BottomStart)
+                .imePadding()
+                .padding(
+                    start = 18.dp,
+                    end = 120.dp,
+                    bottom = if (showControls && showChatInput) 86.dp else 26.dp
                 )
-            }
-
-            CompactOverlayPttButton(
-                telemetry = pttTelemetry,
-                onPressStart = {
-                    lastTouchTimestamp = System.currentTimeMillis()
-                    onPttStart()
-                },
-                onPressEnd = {
-                    lastTouchTimestamp = System.currentTimeMillis()
-                    onPttEnd()
-                }
-            )
-        }
+        )
     }
 }
 

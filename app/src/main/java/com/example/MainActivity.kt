@@ -18,7 +18,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -26,14 +29,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.service.SyncWavePlaybackService
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FullscreenPlayerOverlay
 import com.example.ui.screens.LobbyScreen
 import com.example.ui.screens.RoomShellScreen
+import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.SyncWaveTheme
 import com.example.viewmodel.SyncWaveViewModel
@@ -63,6 +69,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
+        extractDeepLinkRoomCode(intent)?.let { roomCode ->
+            viewModel.handleIncomingDeepLink(roomCode)
+        }
+
         val serviceIntent = SyncWavePlaybackService.startServiceIntent(this)
         startService(serviceIntent)
         bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
@@ -74,6 +84,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLinkRoomCode(intent)?.let { roomCode ->
+            viewModel.handleIncomingDeepLink(roomCode)
+        }
+    }
+
     override fun onDestroy() {
         if (isServiceBound) {
             runCatching { unbindService(serviceConnection) }
@@ -81,6 +99,15 @@ class MainActivity : ComponentActivity() {
             viewModel.detachPlaybackService()
         }
         super.onDestroy()
+    }
+
+    private fun extractDeepLinkRoomCode(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (!data.scheme.equals("syncwave", ignoreCase = true)) return null
+        val salaParam = data.getQueryParameter("sala")
+            ?: data.lastPathSegment
+            ?: return null
+        return salaParam.filter { it.isDigit() }.takeIf { it.length == 6 }
     }
 }
 
@@ -91,7 +118,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
     val exoPlayer by viewModel.exoPlayer.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // SAF zero-permission OpenDocument picker for local video/* and audio/* files
+    // SAF zero-permission OpenDocument picker for local media files (including MKV)
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -100,18 +127,18 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         }
     }
 
-    // Runtime permission launcher for Push-to-Talk microphone
+    // Runtime permission launcher for voice microphone
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.showMessage("Microfone liberado! Segure o botão PTT para falar.")
+            viewModel.showMessage("Microfone liberado! Use o botão Segurar para Falar.")
         } else {
-            viewModel.showMessage("Permissão de microfone negada. Push-to-Talk indisponível.")
+            viewModel.showMessage("Permissão de microfone negada. Áudio de voz indisponível.")
         }
     }
 
-    // Android 13+ notification permission for ForegroundService media notification
+    // Android 13+ notification permission for media playback notification
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Optional notification visibility; playback continues either way */ }
@@ -134,7 +161,12 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         viewModel.clearMessage()
     }
 
-    fun handlePttStart() {
+    fun handleVoicePressStart() {
+        val activeRoom = uiState.roomState
+        if (activeRoom != null && !activeRoom.canLocalUserSpeak) {
+            viewModel.showMessage("Você não tem permissão para falar no áudio desta sala.")
+            return
+        }
         if (!viewModel.hasRecordAudioPermission()) {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -150,7 +182,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
             putExtra(Intent.EXTRA_SUBJECT, "Convite SyncWave")
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Compartilhar convite da sala"))
+        context.startActivity(Intent.createChooser(shareIntent, "Compartilhar link da sala"))
     }
 
     fun handleCopyRoomCode(code: String) {
@@ -159,8 +191,39 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         viewModel.showMessage("Código $code copiado!")
     }
 
+    val currentUser = uiState.currentUser
     val activeRoom = uiState.roomState
+
     when {
+        uiState.isAuthChecking -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ObsidianBackground),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = AcousticCyan)
+            }
+        }
+
+        currentUser == null -> {
+            Scaffold(
+                containerColor = ObsidianBackground,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                modifier = Modifier.fillMaxSize()
+            ) { innerPadding ->
+                AuthScreen(
+                    isLoading = uiState.authLoading,
+                    errorMessage = uiState.authError,
+                    pendingRoomCode = uiState.pendingDeepLinkRoomCode,
+                    onSignUp = viewModel::signUpWithEmail,
+                    onSignIn = viewModel::signInWithEmail,
+                    onQuickGuestSignIn = viewModel::signInAnonymously,
+                    contentPadding = innerPadding
+                )
+            }
+        }
+
         activeRoom == null -> {
             Scaffold(
                 containerColor = ObsidianBackground,
@@ -168,13 +231,21 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 modifier = Modifier.fillMaxSize()
             ) { innerPadding ->
                 LobbyScreen(
-                    nickname = uiState.userNickname,
+                    currentUser = currentUser,
+                    roomNameInput = uiState.createRoomNameInput,
+                    isPublicRoom = uiState.createRoomIsPublic,
                     joinCode = uiState.joinCodeInput,
-                    audioRoute = uiState.audioRoute,
-                    onNicknameChange = viewModel::updateNickname,
+                    publicRoomSearchQuery = uiState.publicRoomSearchQuery,
+                    publicRooms = uiState.publicRooms,
+                    onRoomNameChange = viewModel::updateCreateRoomName,
+                    onIsPublicRoomChange = viewModel::updateCreateRoomIsPublic,
                     onJoinCodeChange = viewModel::updateJoinCode,
+                    onPublicRoomSearchChange = viewModel::updatePublicRoomSearchQuery,
                     onCreateRoom = viewModel::createRoom,
                     onJoinRoom = viewModel::joinRoom,
+                    onJoinPublicRoom = viewModel::joinPublicRoom,
+                    onUpdateProfile = viewModel::updateUserProfile,
+                    onSignOut = viewModel::signOut,
                     contentPadding = innerPadding
                 )
             }
@@ -183,12 +254,24 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         uiState.isFullscreen -> {
             FullscreenPlayerOverlay(
                 exoPlayer = exoPlayer,
+                isPlaying = uiState.playback.isPlaying,
                 participants = activeRoom.participants,
                 pttTelemetry = uiState.pttTelemetry,
-                isZoomFill = uiState.isVideoZoomFill,
-                onPttStart = ::handlePttStart,
+                canPauseVideo = activeRoom.canLocalUserPauseVideo,
+                canChat = activeRoom.canLocalUserChat,
+                canSpeak = activeRoom.canLocalUserSpeak,
+                videoResizeMode = uiState.videoResizeMode,
+                resizeBadgeTick = uiState.resizeBadgeTick,
+                floatingChatMessages = uiState.floatingChatMessages,
+                chatDraft = uiState.chatDraft,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onCycleResizeMode = viewModel::cycleVideoResizeMode,
+                onChatDraftChange = viewModel::updateChatDraft,
+                onSendChatMessage = { viewModel.sendChatMessage() },
+                onDismissChatMessage = viewModel::dismissFloatingChatMessage,
+                onPttStart = ::handleVoicePressStart,
                 onPttEnd = viewModel::stopPushToTalk,
-                onExitFullscreen = { viewModel.exitFullscreen(goToPrivateTab = false) }
+                onExitFullscreen = viewModel::exitFullscreen
             )
         }
 
@@ -203,25 +286,31 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 onCopyCode = { handleCopyRoomCode(activeRoom.roomCode) },
                 onShareInvite = ::handleShareInvite,
                 onPickLocalFile = {
-                    openDocumentLauncher.launch(arrayOf("video/*", "audio/*"))
+                    openDocumentLauncher.launch(arrayOf("*/*"))
                 },
                 onLoadDirectUrl = viewModel::loadDirectMediaUrl,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSeekRelative = viewModel::seekRelative,
+                onCycleResizeMode = viewModel::cycleVideoResizeMode,
                 onEnterFullscreen = viewModel::enterFullscreen,
+                onChatDraftChange = viewModel::updateChatDraft,
+                onSendChatMessage = { viewModel.sendChatMessage() },
+                onDismissChatMessage = viewModel::dismissFloatingChatMessage,
                 onBrowserUrlChanged = viewModel::updateBrowserUrl,
                 onWebStreamDetected = viewModel::onWebStreamDetected,
+                onSendDetectedStream = viewModel::loadDetectedWebStream,
                 onClearDetectedStreams = viewModel::clearDetectedStreams,
-                onPrivateDraftChange = viewModel::updatePrivateNoteDraft,
-                onSavePrivateNote = viewModel::savePrivateNote,
-                onDeletePrivateNote = viewModel::deletePrivateNote,
-                onAllowGuestControlChanged = viewModel::setAllowGuestMediaControl,
-                onAddGuestParticipant = viewModel::addGuestParticipant,
+                onOpenPrivateChat = viewModel::openPrivateChat,
+                onClosePrivateChat = viewModel::closePrivateChat,
+                onPrivateChatDraftChange = viewModel::updatePrivateChatDraft,
+                onSendPrivateChatMessage = viewModel::sendPrivateChatMessage,
+                onUpdateRoomPermissions = viewModel::updateRoomPermissions,
+                onUpdateParticipantOverrides = viewModel::updateParticipantOverrides,
+                onSetParticipantAdmin = viewModel::setParticipantAdmin,
                 onBanParticipant = viewModel::banParticipant,
                 onUnbanParticipant = viewModel::unbanParticipant,
-                onToggleParticipantSpeaking = viewModel::toggleParticipantSpeakingForTest,
-                onPttStart = ::handlePttStart,
+                onPttStart = ::handleVoicePressStart,
                 onPttEnd = viewModel::stopPushToTalk
             )
         }

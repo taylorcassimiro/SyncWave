@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
@@ -18,9 +19,15 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.example.MainActivity
 import com.example.R
@@ -30,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class PlaybackSnapshot(
     val mediaUrl: String? = null,
@@ -46,6 +54,7 @@ data class PlaybackSnapshot(
 /**
  * Foreground mediaPlayback service hosting ExoPlayer + MediaSession.
  * Uses C.USAGE_MEDIA + C.AUDIO_CONTENT_TYPE_MOVIE so Bluetooth headphones remain in A2DP stereo.
+ * Enables Media3 FFmpeg extension renderers for AC3/EAC3/DTS/TrueHD/Vorbis/FLAC inside MKV files.
  * Keeps playback alive while the host exits fullscreen or uses the Private Mode tabs.
  */
 class SyncWavePlaybackService : LifecycleService() {
@@ -117,27 +126,99 @@ class SyncWavePlaybackService : LifecycleService() {
         return binder
     }
 
-    fun loadMedia(url: String, title: String, playWhenReady: Boolean = true, startPositionMs: Long = 0L) {
+    @OptIn(UnstableApi::class)
+    fun loadMedia(
+        url: String,
+        title: String,
+        playWhenReady: Boolean = true,
+        startPositionMs: Long = 0L,
+        httpHeaders: Map<String, String> = emptyMap(),
+        explicitMimeType: String? = null
+    ) {
         currentUrl = url
         currentTitle = title
         val p = player
-        val mediaItem = MediaItem.Builder()
+
+        val cleanHeaders = httpHeaders
+            .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+
+        val userAgent = cleanHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .apply {
+                if (!userAgent.isNullOrBlank()) {
+                    setUserAgent(userAgent)
+                }
+                if (cleanHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(cleanHeaders)
+                }
+            }
+
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        val resolvedMimeType = resolveExoPlayerMimeType(url, explicitMimeType)
+
+        val mediaItemBuilder = MediaItem.Builder()
             .setUri(url)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
-                    .setArtist("SyncWave Hi-Fi Room")
+                    .setArtist("Sala SyncWave")
                     .build()
             )
-            .build()
 
-        p.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+        if (resolvedMimeType != null) {
+            mediaItemBuilder.setMimeType(resolvedMimeType)
+        }
+
+        val mediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+        p.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
         p.prepare()
         p.playWhenReady = playWhenReady
 
         promoteToForeground()
         publishSnapshot()
         updateNotification()
+    }
+
+    private fun resolveExoPlayerMimeType(url: String, explicitMimeType: String?): String? {
+        val rawMime = explicitMimeType
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase(Locale.US)
+            .orEmpty()
+        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        val lowerUrl = url.lowercase(Locale.US)
+
+        return when {
+            rawMime == MimeTypes.APPLICATION_M3U8.lowercase(Locale.US) ||
+                rawMime == "application/vnd.apple.mpegurl" ||
+                rawMime == "application/x-mpegurl" ||
+                rawMime == "audio/mpegurl" ||
+                rawMime == "audio/x-mpegurl" ||
+                cleanPath.endsWith(".m3u8") ||
+                lowerUrl.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
+
+            rawMime == MimeTypes.APPLICATION_MPD.lowercase(Locale.US) ||
+                rawMime == "application/dash+xml" ||
+                cleanPath.endsWith(".mpd") ||
+                lowerUrl.contains(".mpd") -> MimeTypes.APPLICATION_MPD
+
+            rawMime == MimeTypes.VIDEO_MATROSKA.lowercase(Locale.US) ||
+                rawMime == "video/matroska" ||
+                rawMime == "audio/x-matroska" ||
+                cleanPath.endsWith(".mkv") ||
+                cleanPath.endsWith(".mka") -> MimeTypes.VIDEO_MATROSKA
+
+            rawMime.startsWith("video/") || rawMime.startsWith("audio/") -> rawMime
+            else -> null
+        }
     }
 
     fun play() {
@@ -175,13 +256,18 @@ class SyncWavePlaybackService : LifecycleService() {
         stopSelf()
     }
 
+    @OptIn(UnstableApi::class)
     private fun createPlayer(): ExoPlayer {
         val hiFiAudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        return ExoPlayer.Builder(this)
+        // Enable Media3 FFmpeg audio extension renderers (AC3, E-AC3, DTS, TrueHD, Vorbis, FLAC)
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
+        return ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(hiFiAudioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

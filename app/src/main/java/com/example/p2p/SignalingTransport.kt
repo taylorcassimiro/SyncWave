@@ -1,11 +1,19 @@
 package com.example.p2p
 
+import android.content.Context
+import com.example.auth.SyncWaveFirebaseBootstrap
 import com.example.data.BannedUser
 import com.example.data.MediaSourceType
+import com.example.data.ParticipantPermissionOverrides
 import com.example.data.ParticipantRole
+import com.example.data.PrivateChatMessage
+import com.example.data.PublicRoomSummary
+import com.example.data.RoomChatMessage
 import com.example.data.RoomMediaSource
 import com.example.data.RoomParticipant
+import com.example.data.RoomPermissions
 import com.example.data.RoomState
+import com.google.firebase.database.DatabaseReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,8 +91,10 @@ data class SignalingMessage(
 }
 
 data class RemoteRoomDocument(
+    val roomName: String = "",
+    val isPublic: Boolean = false,
     val hostId: String = "",
-    val allowGuestMediaControl: Boolean = false,
+    val permissions: RoomPermissions = RoomPermissions(),
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val updatedBy: String = "",
@@ -111,18 +121,19 @@ interface SignalingTransport {
 }
 
 /**
- * Unified OkHttp REST + Server-Sent Events (SSE) client for Firebase Realtime Database
- * using /rooms/{roomId}.json directly — requires NO google-services.json.
- * Synchronizes both Room State (playback, media, permissions, participants, bans)
- * and WebRTC signaling messages over a single persistent SSE stream.
+ * Unified Firebase Realtime Database client using:
+ * - OkHttp REST + SSE on /rooms/{roomCode}.json and /publicRooms.json for instant room state,
+ *   granular permissions, chat, 1-on-1 private chats, public rooms discovery, and signaling.
+ * - Firebase Realtime Database SDK `onDisconnect().removeValue()` for rooms/{roomCode}/participants/{uid}
+ *   and publicRooms/{roomCode} so ghost duplicates never remain when a user closes the app.
  */
-class FirebaseRtdbRoomClient : SignalingTransport {
+class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val sseClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // Required for persistent SSE streaming
+        .readTimeout(0, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
@@ -135,13 +146,21 @@ class FirebaseRtdbRoomClient : SignalingTransport {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val seenSignalKeys = Collections.synchronizedSet(mutableSetOf<String>())
+    private val seenMessageIds = Collections.synchronizedSet(mutableSetOf<String>())
     private val treeLock = Any()
+    private val publicRoomsLock = Any()
 
     private var cachedRoomTree = JSONObject()
+    private var cachedPublicRoomsTree = JSONObject()
     private var streamJob: Job? = null
+    private var publicRoomsJob: Job? = null
     private var activeRoomId: String = ""
     private var activePeerId: String = ""
     private var connectedAtMs: Long = 0L
+    private var messageCutoffAtMs: Long = 0L
+
+    private var activeParticipantPresenceRef: DatabaseReference? = null
+    private var activePublicRoomPresenceRef: DatabaseReference? = null
 
     private val _connectionState = MutableStateFlow(SignalingConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<SignalingConnectionState> = _connectionState.asStateFlow()
@@ -152,6 +171,146 @@ class FirebaseRtdbRoomClient : SignalingTransport {
     private val _remoteRoomUpdates = MutableSharedFlow<RemoteRoomDocument>(extraBufferCapacity = 64)
     val remoteRoomUpdates: SharedFlow<RemoteRoomDocument> = _remoteRoomUpdates.asSharedFlow()
 
+    private val _incomingChatMessages = MutableSharedFlow<RoomChatMessage>(extraBufferCapacity = 64)
+    val incomingChatMessages: SharedFlow<RoomChatMessage> = _incomingChatMessages.asSharedFlow()
+
+    private val _sessionChatMessages = MutableStateFlow<List<RoomChatMessage>>(emptyList())
+    val sessionChatMessages: StateFlow<List<RoomChatMessage>> = _sessionChatMessages.asStateFlow()
+
+    private val _privateChatThreads = MutableStateFlow<Map<String, List<PrivateChatMessage>>>(emptyMap())
+    val privateChatThreads: StateFlow<Map<String, List<PrivateChatMessage>>> = _privateChatThreads.asStateFlow()
+
+    private val _publicRooms = MutableStateFlow<List<PublicRoomSummary>>(emptyList())
+    val publicRooms: StateFlow<List<PublicRoomSummary>> = _publicRooms.asStateFlow()
+
+    // ---- Real-Time Public Rooms Observer (/publicRooms.json) ----
+
+    fun startObservingPublicRooms() {
+        if (publicRoomsJob?.isActive == true) return
+        val url = AppNetworkConfig.publicRoomsUrl()
+        publicRoomsJob = scope.launch {
+            while (isActive) {
+                try {
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("Accept", "text/event-stream")
+                        .build()
+                    sseClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            delay(3_000L)
+                            return@use
+                        }
+                        val body = resp.body ?: return@use
+                        val reader = BufferedReader(InputStreamReader(body.byteStream()))
+                        var currentEvent = ""
+                        while (isActive) {
+                            val line = reader.readLine() ?: break
+                            when {
+                                line.startsWith("event:") -> {
+                                    currentEvent = line.substringAfter("event:").trim()
+                                }
+                                line.startsWith("data:") -> {
+                                    val payload = line.substringAfter("data:").trim()
+                                    if (payload.isNotEmpty() && payload != "null" &&
+                                        (currentEvent == "put" || currentEvent == "patch")
+                                    ) {
+                                        handlePublicRoomsSsePayload(currentEvent, payload)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    if (isActive) delay(2_500L)
+                }
+            }
+        }
+    }
+
+    fun stopObservingPublicRooms() {
+        publicRoomsJob?.cancel()
+        publicRoomsJob = null
+    }
+
+    private fun handlePublicRoomsSsePayload(eventType: String, payload: String) {
+        runCatching {
+            val envelope = JSONObject(payload)
+            val path = envelope.optString("path", "/")
+            val data = envelope.opt("data")
+            val parsedList = mutableListOf<PublicRoomSummary>()
+            synchronized(publicRoomsLock) {
+                if (path == "/" || path.isBlank()) {
+                    if (eventType == "put") {
+                        cachedPublicRoomsTree = (data as? JSONObject) ?: JSONObject()
+                    } else if (eventType == "patch" && data is JSONObject) {
+                        mergeJsonObject(cachedPublicRoomsTree, data)
+                    }
+                } else {
+                    applyPathUpdateToTree(cachedPublicRoomsTree, eventType, path, data)
+                }
+
+                val keys = cachedPublicRoomsTree.keys()
+                while (keys.hasNext()) {
+                    val code = keys.next()
+                    val obj = cachedPublicRoomsTree.optJSONObject(code) ?: continue
+                    val roomCode = obj.optString("roomCode", code).filter { it.isDigit() }
+                    if (roomCode.length != 6) continue
+                    val count = obj.optInt("participantCount", 1)
+                    if (count <= 0) continue
+                    parsedList += PublicRoomSummary(
+                        roomCode = roomCode,
+                        roomName = obj.optString("roomName").ifBlank { "Sala #$roomCode" },
+                        hostId = obj.optString("hostId"),
+                        hostName = obj.optString("hostName", "Anfitrião"),
+                        participantCount = count,
+                        createdAtMs = obj.optLong("createdAtMs", 0L)
+                    )
+                }
+            }
+            _publicRooms.value = parsedList.sortedByDescending { it.createdAtMs }
+        }
+    }
+
+    fun publishPublicRoom(summary: PublicRoomSummary, attachHostOnDisconnect: Boolean) {
+        val json = JSONObject().apply {
+            put("roomCode", summary.roomCode)
+            put("roomName", summary.roomName)
+            put("hostId", summary.hostId)
+            put("hostName", summary.hostName)
+            put("participantCount", summary.participantCount.coerceAtLeast(1))
+            put("createdAtMs", summary.createdAtMs)
+        }
+        putJson(AppNetworkConfig.publicRoomUrl(summary.roomCode), json)
+
+        if (attachHostOnDisconnect) {
+            runCatching {
+                val db = SyncWaveFirebaseBootstrap.getRealtimeDatabase(context) ?: return@runCatching
+                val ref = db.getReference("publicRooms").child(AppNetworkConfig.sanitizeSegment(summary.roomCode))
+                activePublicRoomPresenceRef = ref
+                ref.onDisconnect().removeValue()
+            }
+        }
+    }
+
+    fun updatePublicRoomParticipantCount(roomCode: String, count: Int) {
+        val cleanCode = AppNetworkConfig.sanitizeSegment(roomCode)
+        if (cleanCode.length != 6) return
+        if (count <= 0) {
+            deleteUrl(AppNetworkConfig.publicRoomUrl(cleanCode))
+        } else {
+            val patch = JSONObject().put("participantCount", count)
+            patchJson(AppNetworkConfig.publicRoomUrl(cleanCode), patch)
+        }
+    }
+
+    fun removePublicRoom(roomCode: String) {
+        runCatching { activePublicRoomPresenceRef?.onDisconnect()?.cancel() }
+        activePublicRoomPresenceRef = null
+        deleteUrl(AppNetworkConfig.publicRoomUrl(roomCode))
+    }
+
+    // ---- Room SSE Stream (/rooms/{roomCode}.json) ----
+
     override fun connect(roomCode: String, localPeerId: String) {
         if (activeRoomId == roomCode && activePeerId == localPeerId && streamJob?.isActive == true) {
             return
@@ -160,11 +319,16 @@ class FirebaseRtdbRoomClient : SignalingTransport {
 
         activeRoomId = roomCode
         activePeerId = localPeerId
-        connectedAtMs = System.currentTimeMillis() - 15_000L
+        val now = System.currentTimeMillis()
+        connectedAtMs = now - 15_000L
+        messageCutoffAtMs = now - 10_000L
         seenSignalKeys.clear()
+        seenMessageIds.clear()
         synchronized(treeLock) {
             cachedRoomTree = JSONObject()
         }
+        _sessionChatMessages.value = emptyList()
+        _privateChatThreads.value = emptyMap()
         _connectionState.value = SignalingConnectionState.CONNECTING
 
         val sseUrl = AppNetworkConfig.roomRootUrl(roomCode)
@@ -225,20 +389,81 @@ class FirebaseRtdbRoomClient : SignalingTransport {
         streamJob?.cancel()
         streamJob = null
         seenSignalKeys.clear()
+        seenMessageIds.clear()
         activeRoomId = ""
         activePeerId = ""
         synchronized(treeLock) {
             cachedRoomTree = JSONObject()
         }
+        _sessionChatMessages.value = emptyList()
+        _privateChatThreads.value = emptyMap()
         _connectionState.value = SignalingConnectionState.DISCONNECTED
+    }
+
+    // ---- Presence & Firebase onDisconnect().removeValue() ----
+
+    fun registerParticipantPresence(roomId: String, participant: RoomParticipant) {
+        val cleanRoom = AppNetworkConfig.sanitizeSegment(roomId)
+        val cleanUid = AppNetworkConfig.sanitizeSegment(participant.id)
+        if (cleanRoom.isBlank() || cleanUid.isBlank()) return
+
+        // Write via REST immediately
+        upsertParticipant(cleanRoom, participant)
+
+        // Attach Firebase Realtime Database onDisconnect().removeValue() to guarantee no ghost duplicates
+        runCatching {
+            val db = SyncWaveFirebaseBootstrap.getRealtimeDatabase(context) ?: return@runCatching
+            val participantRef = db.getReference("rooms")
+                .child(cleanRoom)
+                .child("participants")
+                .child(cleanUid)
+            activeParticipantPresenceRef = participantRef
+            participantRef.onDisconnect().removeValue()
+            participantRef.setValue(participantToMap(participant))
+        }
+    }
+
+    fun clearParticipantPresence(roomId: String, participantId: String) {
+        runCatching { activeParticipantPresenceRef?.onDisconnect()?.cancel() }
+        runCatching { activeParticipantPresenceRef?.removeValue() }
+        activeParticipantPresenceRef = null
+        removeParticipant(roomId, participantId)
+    }
+
+    // ---- Room Chat & 1-on-1 Private Chat ----
+
+    fun sendChatMessage(roomId: String, message: RoomChatMessage) {
+        seenMessageIds.add(message.id)
+        val json = JSONObject().apply {
+            put("id", message.id)
+            put("senderId", message.senderId)
+            put("senderName", message.senderName)
+            put("text", message.text)
+            put("timestamp", message.timestamp)
+        }
+        putJson(AppNetworkConfig.roomMessageUrl(roomId, message.id), json)
+    }
+
+    fun sendPrivateMessage(roomId: String, message: PrivateChatMessage) {
+        val json = JSONObject().apply {
+            put("id", message.id)
+            put("chatId", message.chatId)
+            put("senderId", message.senderId)
+            put("senderName", message.senderName)
+            put("text", message.text)
+            put("timestamp", message.timestamp)
+        }
+        putJson(AppNetworkConfig.roomPrivateChatMessageUrl(roomId, message.chatId, message.id), json)
     }
 
     // ---- Room State REST Synchronization (/rooms/{roomId}.json) ----
 
     fun publishInitialRoom(room: RoomState) {
         val stateJson = JSONObject().apply {
+            put("roomName", room.roomName)
+            put("isPublic", room.isPublic)
             put("hostId", room.hostId)
-            put("allowGuestMediaControl", room.allowGuestMediaControl)
+            put("permissions", permissionsToJson(room.permissions))
             put("isPlaying", room.isPlaying)
             put("positionMs", room.positionMs)
             put("updatedBy", room.localUserId)
@@ -264,6 +489,21 @@ class FirebaseRtdbRoomClient : SignalingTransport {
 
     fun removeParticipant(roomId: String, participantId: String) {
         deleteUrl(AppNetworkConfig.roomParticipantUrl(roomId, participantId))
+    }
+
+    fun patchParticipantSpeech(
+        roomId: String,
+        participantId: String,
+        isSpeaking: Boolean,
+        speechLevel: Float
+    ) {
+        val clamped = if (isSpeaking) speechLevel.coerceIn(0f, 1f) else 0f
+        val patch = JSONObject().apply {
+            put("isSpeaking", isSpeaking)
+            put("speechLevel", clamped.toDouble())
+            put("voiceLevel", clamped.toDouble())
+        }
+        patchJson(AppNetworkConfig.roomParticipantUrl(roomId, participantId), patch)
     }
 
     fun patchPlayback(
@@ -294,6 +534,12 @@ class FirebaseRtdbRoomClient : SignalingTransport {
             put("mimeType", source.mimeType)
             put("addedByName", source.addedByName)
             put("isP2pLocal", isP2pLocal)
+            val safeHeaders = com.example.media.WebStreamProbe.shareableHeaders(source.headers)
+            if (!isP2pLocal && safeHeaders.isNotEmpty()) {
+                val headersObj = JSONObject()
+                safeHeaders.forEach { (k, v) -> headersObj.put(k, v) }
+                put("headers", headersObj)
+            }
         }
         val patch = JSONObject().apply {
             put("mediaSource", mediaJson)
@@ -305,9 +551,9 @@ class FirebaseRtdbRoomClient : SignalingTransport {
         patchJson(AppNetworkConfig.roomStateUrl(roomId), patch)
     }
 
-    fun patchGuestMediaControl(roomId: String, allowed: Boolean, updatedBy: String) {
+    fun patchRoomPermissions(roomId: String, permissions: RoomPermissions, updatedBy: String) {
         val patch = JSONObject().apply {
-            put("allowGuestMediaControl", allowed)
+            put("permissions", permissionsToJson(permissions))
             put("updatedBy", updatedBy)
             put("updatedAtMs", System.currentTimeMillis())
         }
@@ -338,11 +584,22 @@ class FirebaseRtdbRoomClient : SignalingTransport {
 
             var parsedDoc: RemoteRoomDocument? = null
             val emittedSignals = mutableListOf<Pair<String, JSONObject>>()
+            val emittedChatMessages = mutableListOf<RoomChatMessage>()
+            var parsedSessionMessages: List<RoomChatMessage>? = null
+            var parsedPrivateChats: Map<String, List<PrivateChatMessage>>? = null
 
             synchronized(treeLock) {
-                applyPathUpdateLocked(eventType, path, data)
+                if (path == "/" || path.isBlank()) {
+                    if (eventType == "put") {
+                        cachedRoomTree = (data as? JSONObject) ?: JSONObject()
+                    } else if (eventType == "patch" && data is JSONObject) {
+                        mergeJsonObject(cachedRoomTree, data)
+                    }
+                } else {
+                    applyPathUpdateToTree(cachedRoomTree, eventType, path, data)
+                }
 
-                // Collect any new WebRTC signaling entries under /signals
+                // 1) WebRTC signaling entries under /signals
                 val signalsObj = cachedRoomTree.optJSONObject("signals")
                 if (signalsObj != null) {
                     val keys = signalsObj.keys()
@@ -355,8 +612,46 @@ class FirebaseRtdbRoomClient : SignalingTransport {
                     }
                 }
 
-                // Parse room state snapshot whenever non-signal nodes change
-                if (!path.startsWith("/signals")) {
+                // 2) Room chat messages under /messages (both persistent session history & floating pills)
+                if (path == "/" || path.startsWith("/messages")) {
+                    val allMessages = mutableListOf<RoomChatMessage>()
+                    val messagesObj = cachedRoomTree.optJSONObject("messages")
+                    if (messagesObj != null) {
+                        val keys = messagesObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val item = messagesObj.optJSONObject(key) ?: continue
+                            val msgId = item.optString("id", key)
+                            val ts = item.optLong("timestamp", 0L)
+                            val text = item.optString("text").trim()
+                            if (msgId.isNotBlank() && text.isNotEmpty()) {
+                                val parsed = RoomChatMessage(
+                                    id = msgId,
+                                    senderId = item.optString("senderId"),
+                                    senderName = item.optString("senderName", "Participante"),
+                                    text = text,
+                                    timestamp = ts
+                                )
+                                allMessages += parsed
+                                if (ts >= messageCutoffAtMs && seenMessageIds.add(msgId)) {
+                                    emittedChatMessages += parsed
+                                }
+                            }
+                        }
+                    }
+                    parsedSessionMessages = allMessages.sortedBy { it.timestamp }
+                }
+
+                // 3) 1-on-1 private chat threads under /privateChats/{sortedUid1_uid2}/messages
+                if (path == "/" || path.startsWith("/privateChats")) {
+                    parsedPrivateChats = parsePrivateChatsLocked()
+                }
+
+                // 4) Room state, permissions, participants, bans
+                if (!path.startsWith("/signals") &&
+                    !path.startsWith("/messages") &&
+                    !path.startsWith("/privateChats")
+                ) {
                     parsedDoc = parseRoomDocumentLocked()
                 }
             }
@@ -369,6 +664,20 @@ class FirebaseRtdbRoomClient : SignalingTransport {
                 _incomingMessages.tryEmit(msg)
             }
 
+            parsedSessionMessages?.let { history ->
+                _sessionChatMessages.value = history
+            }
+
+            emittedChatMessages
+                .sortedBy { it.timestamp }
+                .forEach { chatMsg ->
+                    _incomingChatMessages.tryEmit(chatMsg)
+                }
+
+            parsedPrivateChats?.let { threads ->
+                _privateChatThreads.value = threads
+            }
+
             parsedDoc?.let { doc ->
                 if (doc.hostId.isNotBlank() || doc.participants.isNotEmpty() || doc.bannedUsers.isNotEmpty()) {
                     _remoteRoomUpdates.tryEmit(doc)
@@ -377,20 +686,11 @@ class FirebaseRtdbRoomClient : SignalingTransport {
         }
     }
 
-    private fun applyPathUpdateLocked(eventType: String, path: String, data: Any?) {
-        if (path == "/" || path.isBlank()) {
-            if (eventType == "put") {
-                cachedRoomTree = (data as? JSONObject) ?: JSONObject()
-            } else if (eventType == "patch" && data is JSONObject) {
-                mergeJsonObject(cachedRoomTree, data)
-            }
-            return
-        }
-
+    private fun applyPathUpdateToTree(root: JSONObject, eventType: String, path: String, data: Any?) {
         val segments = path.trim('/').split('/').filter { it.isNotBlank() }
         if (segments.isEmpty()) return
 
-        var parent = cachedRoomTree
+        var parent = root
         for (i in 0 until segments.size - 1) {
             val seg = segments[i]
             val next = parent.optJSONObject(seg) ?: JSONObject().also { parent.put(seg, it) }
@@ -421,14 +721,68 @@ class FirebaseRtdbRoomClient : SignalingTransport {
         }
     }
 
+    private fun parsePrivateChatsLocked(): Map<String, List<PrivateChatMessage>> {
+        val privateChatsObj = cachedRoomTree.optJSONObject("privateChats") ?: return emptyMap()
+        val result = linkedMapOf<String, List<PrivateChatMessage>>()
+        val chatKeys = privateChatsObj.keys()
+        while (chatKeys.hasNext()) {
+            val chatId = chatKeys.next()
+            // Only load threads that include the local user
+            if (activePeerId.isNotBlank() &&
+                !(chatId.startsWith("${activePeerId}_") || chatId.endsWith("_${activePeerId}"))
+            ) {
+                continue
+            }
+            val chatObj = privateChatsObj.optJSONObject(chatId) ?: continue
+            val msgsObj = chatObj.optJSONObject("messages") ?: continue
+            val messages = mutableListOf<PrivateChatMessage>()
+            val msgKeys = msgsObj.keys()
+            while (msgKeys.hasNext()) {
+                val msgKey = msgKeys.next()
+                val m = msgsObj.optJSONObject(msgKey) ?: continue
+                val text = m.optString("text").trim()
+                if (text.isEmpty()) continue
+                messages += PrivateChatMessage(
+                    id = m.optString("id", msgKey),
+                    chatId = m.optString("chatId", chatId),
+                    senderId = m.optString("senderId"),
+                    senderName = m.optString("senderName", "Participante"),
+                    text = text,
+                    timestamp = m.optLong("timestamp", 0L)
+                )
+            }
+            result[chatId] = messages.sortedBy { it.timestamp }
+        }
+        return result
+    }
+
     private fun parseRoomDocumentLocked(): RemoteRoomDocument {
         val stateObj = cachedRoomTree.optJSONObject("state")
+        val roomName = stateObj?.optString("roomName").orEmpty()
+        val isPublic = stateObj?.optBoolean("isPublic", false) ?: false
         val hostId = stateObj?.optString("hostId").orEmpty()
-        val allowGuest = stateObj?.optBoolean("allowGuestMediaControl", false) ?: false
         val isPlaying = stateObj?.optBoolean("isPlaying", false) ?: false
         val positionMs = stateObj?.optLong("positionMs", 0L) ?: 0L
         val updatedBy = stateObj?.optString("updatedBy").orEmpty()
         val updatedAtMs = stateObj?.optLong("updatedAtMs", 0L) ?: 0L
+
+        val permObj = stateObj?.optJSONObject("permissions")
+        val legacyAllowGuest = stateObj?.optBoolean("allowGuestMediaControl", false) ?: false
+        val permissions = if (permObj != null) {
+            RoomPermissions(
+                everyoneCanPause = permObj.optBoolean("everyoneCanPause", false),
+                everyoneCanAddMedia = permObj.optBoolean("everyoneCanAddMedia", false),
+                everyoneCanChat = permObj.optBoolean("everyoneCanChat", true),
+                everyoneCanSpeak = permObj.optBoolean("everyoneCanSpeak", true)
+            )
+        } else {
+            RoomPermissions(
+                everyoneCanPause = legacyAllowGuest,
+                everyoneCanAddMedia = legacyAllowGuest,
+                everyoneCanChat = true,
+                everyoneCanSpeak = true
+            )
+        }
 
         val mediaObj = stateObj?.optJSONObject("mediaSource")
         val mediaSource = mediaObj?.let { m ->
@@ -441,12 +795,23 @@ class FirebaseRtdbRoomClient : SignalingTransport {
                 val type = runCatching {
                     MediaSourceType.valueOf(m.optString("type", MediaSourceType.WEB_STREAM.name))
                 }.getOrDefault(if (isP2pLocal) MediaSourceType.LOCAL_HTTP else MediaSourceType.WEB_STREAM)
+                val headersMap = mutableMapOf<String, String>()
+                val headersObj = m.optJSONObject("headers")
+                if (headersObj != null) {
+                    val hKeys = headersObj.keys()
+                    while (hKeys.hasNext()) {
+                        val hk = hKeys.next()
+                        val hv = headersObj.optString(hk)
+                        if (hv.isNotBlank()) headersMap[hk] = hv
+                    }
+                }
                 RoomMediaSource(
                     url = url,
                     title = title.ifBlank { "Mídia Sincronizada" },
                     type = type,
                     mimeType = m.optString("mimeType", "video/mp4"),
-                    addedByName = m.optString("addedByName", "Anfitrião")
+                    addedByName = m.optString("addedByName", "Anfitrião"),
+                    headers = headersMap
                 )
             }
         }
@@ -459,14 +824,37 @@ class FirebaseRtdbRoomClient : SignalingTransport {
                 val id = keys.next()
                 val pObj = participantsObj.optJSONObject(id) ?: continue
                 val roleStr = pObj.optString("role", ParticipantRole.GUEST.name)
-                val role = runCatching { ParticipantRole.valueOf(roleStr) }
+                val parsedRole = runCatching { ParticipantRole.valueOf(roleStr) }
                     .getOrDefault(if (id == hostId) ParticipantRole.HOST else ParticipantRole.GUEST)
+                val finalRole = if (id == hostId) ParticipantRole.HOST else parsedRole
+
+                val pPermObj = pObj.optJSONObject("permissions")
+                val overrides = if (pPermObj != null) {
+                    ParticipantPermissionOverrides(
+                        canSpeak = optNullableBoolean(pPermObj, "canSpeak"),
+                        canChat = optNullableBoolean(pPermObj, "canChat"),
+                        canAddMedia = optNullableBoolean(pPermObj, "canAddMedia"),
+                        canPauseVideo = optNullableBoolean(pPermObj, "canPauseVideo")
+                    )
+                } else {
+                    ParticipantPermissionOverrides()
+                }
+
+                val speechLvl = if (pObj.has("speechLevel")) {
+                    pObj.optDouble("speechLevel", 0.0).toFloat()
+                } else {
+                    pObj.optDouble("voiceLevel", 0.0).toFloat()
+                }
+
                 participants += RoomParticipant(
                     id = pObj.optString("id", id),
                     name = pObj.optString("name", "Participante"),
-                    role = role,
+                    avatarColor = pObj.optString("avatarColor", "#00E5FF")
+                        .takeIf { it.startsWith("#") } ?: "#00E5FF",
+                    role = finalRole,
+                    permissions = overrides,
                     isSpeaking = pObj.optBoolean("isSpeaking", false),
-                    voiceLevel = pObj.optDouble("voiceLevel", 0.0).toFloat(),
+                    voiceLevel = speechLvl.coerceIn(0f, 1f),
                     isLocalUser = id == activePeerId,
                     joinedAtMs = pObj.optLong("joinedAtMs", System.currentTimeMillis())
                 )
@@ -491,25 +879,78 @@ class FirebaseRtdbRoomClient : SignalingTransport {
         }
 
         return RemoteRoomDocument(
+            roomName = roomName,
+            isPublic = isPublic,
             hostId = hostId,
-            allowGuestMediaControl = allowGuest,
+            permissions = permissions,
             isPlaying = isPlaying,
             positionMs = positionMs,
             updatedBy = updatedBy,
             updatedAtMs = updatedAtMs,
             mediaSource = mediaSource,
-            participants = participants.sortedBy { if (it.role == ParticipantRole.HOST) 0 else 1 },
+            participants = participants.sortedWith(
+                compareBy<RoomParticipant> {
+                    when (it.role) {
+                        ParticipantRole.HOST -> 0
+                        ParticipantRole.ADMIN -> 1
+                        ParticipantRole.GUEST -> 2
+                    }
+                }.thenBy { it.joinedAtMs }
+            ),
             bannedUsers = bannedUsers
         )
+    }
+
+    private fun optNullableBoolean(obj: JSONObject, key: String): Boolean? {
+        return if (obj.has(key) && !obj.isNull(key)) obj.optBoolean(key) else null
+    }
+
+    private fun permissionsToJson(p: RoomPermissions): JSONObject = JSONObject().apply {
+        put("everyoneCanPause", p.everyoneCanPause)
+        put("everyoneCanAddMedia", p.everyoneCanAddMedia)
+        put("everyoneCanChat", p.everyoneCanChat)
+        put("everyoneCanSpeak", p.everyoneCanSpeak)
     }
 
     private fun participantToJson(p: RoomParticipant): JSONObject = JSONObject().apply {
         put("id", p.id)
         put("name", p.name)
+        put("avatarColor", p.avatarColor)
         put("role", p.role.name)
         put("isSpeaking", p.isSpeaking)
+        put("speechLevel", p.voiceLevel.toDouble())
         put("voiceLevel", p.voiceLevel.toDouble())
         put("joinedAtMs", p.joinedAtMs)
+        val permObj = JSONObject()
+        p.permissions.canSpeak?.let { permObj.put("canSpeak", it) }
+        p.permissions.canChat?.let { permObj.put("canChat", it) }
+        p.permissions.canAddMedia?.let { permObj.put("canAddMedia", it) }
+        p.permissions.canPauseVideo?.let { permObj.put("canPauseVideo", it) }
+        if (permObj.length() > 0) {
+            put("permissions", permObj)
+        }
+    }
+
+    private fun participantToMap(p: RoomParticipant): Map<String, Any> {
+        val map = mutableMapOf<String, Any>(
+            "id" to p.id,
+            "name" to p.name,
+            "avatarColor" to p.avatarColor,
+            "role" to p.role.name,
+            "isSpeaking" to p.isSpeaking,
+            "speechLevel" to p.voiceLevel.toDouble(),
+            "voiceLevel" to p.voiceLevel.toDouble(),
+            "joinedAtMs" to p.joinedAtMs
+        )
+        val permMap = mutableMapOf<String, Any>()
+        p.permissions.canSpeak?.let { permMap["canSpeak"] = it }
+        p.permissions.canChat?.let { permMap["canChat"] = it }
+        p.permissions.canAddMedia?.let { permMap["canAddMedia"] = it }
+        p.permissions.canPauseVideo?.let { permMap["canPauseVideo"] = it }
+        if (permMap.isNotEmpty()) {
+            map["permissions"] = permMap
+        }
+        return map
     }
 
     private fun putJson(url: String, json: JSONObject) {

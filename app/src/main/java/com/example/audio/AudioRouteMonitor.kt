@@ -11,11 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class AudioRouteState(
-    val outputLabel: String = "Alto-falante (A2DP / Hi-Fi Pronto)",
+    val outputLabel: String = "Alto-falante Estéreo",
     val isBluetoothA2dp: Boolean = false,
     val isHfpBlocked: Boolean = true,
-    val audioModeName: String = "MODE_NORMAL",
-    val sampleRateLabel: String = "48 kHz Estéreo"
+    val audioModeName: String = "NORMAL",
+    val sampleRateLabel: String = "Áudio Estéreo"
 )
 
 /**
@@ -78,14 +78,12 @@ class AudioRouteMonitor(context: Context) {
         }
 
         val outputLabel = when {
-            a2dpDevice != null -> "${a2dpDevice.productName} (Bluetooth A2DP)"
-            wiredDevice != null -> "${wiredDevice.productName} (Cabo Hi-Fi)"
+            a2dpDevice != null -> "${a2dpDevice.productName} (Bluetooth)"
+            wiredDevice != null -> "${wiredDevice.productName} (Fone com fio)"
             else -> "Alto-falante Estéreo"
         }
 
-        val sampleRate = (a2dpDevice ?: wiredDevice)?.sampleRates?.maxOrNull()?.let { hz ->
-            "${hz / 1000} kHz Estéreo"
-        } ?: "48 kHz Estéreo"
+        val sampleRate = "Áudio Estéreo"
 
         return AudioRouteState(
             outputLabel = outputLabel,
