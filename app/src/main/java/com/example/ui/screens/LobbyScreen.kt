@@ -13,48 +13,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,16 +59,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.auth.NeonAvatarPalette
 import com.example.auth.UserProfile
 import com.example.data.PublicRoomSummary
+import com.example.ui.components.UserAvatarCircle
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SignalEmerald
-import com.example.ui.theme.AlertCoral
 
 @Composable
 fun LobbyScreen(
@@ -94,13 +84,12 @@ fun LobbyScreen(
     onCreateRoom: () -> Unit,
     onJoinRoom: () -> Unit,
     onJoinPublicRoom: (PublicRoomSummary) -> Unit,
-    onUpdateProfile: (username: String, avatarColor: String) -> Unit,
-    onSignOut: () -> Unit,
+    onOpenProfileTab: () -> Unit,
+    onOpenTutorial: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
-    var showProfileDialog by remember { mutableStateOf(false) }
 
     val userAvatarColor = remember(currentUser.avatarColor) {
         parseAvatarColor(currentUser.avatarColor)
@@ -123,7 +112,8 @@ fun LobbyScreen(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianBackground)
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -134,7 +124,7 @@ fun LobbyScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Clean Lobby Top Bar with Brand + Logged-in Profile & Logout Icon
+            // Clean Lobby Top Bar with Brand + Tutorial (?) button + Profile Photo Chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,64 +152,55 @@ fun LobbyScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    IconButton(
+                        onClick = onOpenTutorial,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("lobby_tutorial_help_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Ver tutorial",
+                            tint = AcousticCyan
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(ObsidianSurface)
                             .border(1.dp, userAvatarColor.copy(alpha = 0.45f), RoundedCornerShape(50))
-                            .clickable { showProfileDialog = true }
-                            .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
+                            .clickable(onClick = onOpenProfileTab)
+                            .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
                             .testTag("lobby_profile_button"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(userAvatarColor.copy(alpha = 0.22f))
-                                .border(1.5.dp, userAvatarColor, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = currentUser.username.take(1).uppercase().ifBlank { "U" },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = userAvatarColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        UserAvatarCircle(
+                            name = currentUser.username,
+                            avatarColorHex = currentUser.avatarColor,
+                            photoBase64 = currentUser.photoBase64,
+                            size = 32.dp
+                        )
                         Text(
                             text = currentUser.username,
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 120.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { showProfileDialog = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("lobby_logout_icon_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Perfil e sair da conta",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.widthIn(max = 110.dp)
                         )
                     }
                 }
             }
 
-            // Compact Atmospheric Hero Banner (clean copy, zero jargon)
+            // Compact Atmospheric Hero Banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(144.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
             ) {
@@ -565,21 +546,6 @@ fun LobbyScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
-
-    if (showProfileDialog) {
-        ProfileAccountDialog(
-            user = currentUser,
-            onDismiss = { showProfileDialog = false },
-            onSave = { newName, newColor ->
-                onUpdateProfile(newName, newColor)
-                showProfileDialog = false
-            },
-            onSignOut = {
-                showProfileDialog = false
-                onSignOut()
-            }
-        )
-    }
 }
 
 @Composable
@@ -691,154 +657,4 @@ private fun PublicRoomCard(
             }
         }
     }
-}
-
-@Composable
-private fun ProfileAccountDialog(
-    user: UserProfile,
-    onDismiss: () -> Unit,
-    onSave: (username: String, avatarColor: String) -> Unit,
-    onSignOut: () -> Unit
-) {
-    var draftName by remember(user.username) { mutableStateOf(user.username) }
-    var draftColor by remember(user.avatarColor) { mutableStateOf(user.avatarColor) }
-    val previewColor = remember(draftColor) { parseAvatarColor(draftColor) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ObsidianSurfaceVariant,
-        title = {
-            Text(
-                text = "Minha Conta",
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(previewColor.copy(alpha = 0.22f))
-                            .border(2.dp, previewColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = draftName.trim().take(1).uppercase().ifBlank { "?" },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = previewColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = draftName.ifBlank { user.username },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White
-                        )
-                        if (user.email.isNotBlank()) {
-                            Text(
-                                text = user.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Text(
-                                text = "Sessão rápida ativa",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = draftName,
-                    onValueChange = { draftName = it.take(24) },
-                    singleLine = true,
-                    label = { Text("Nome de usuário") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(NeonAvatarPalette.colors) { hex ->
-                        val color = parseAvatarColor(hex)
-                        val selected = hex == draftColor
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .clickable { draftColor = hex },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (selected) 34.dp else 28.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) Color.White else Color.Black.copy(alpha = 0.4f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Selecionada",
-                                        tint = ObsidianBackground,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.5f))
-
-                OutlinedButton(
-                    onClick = onSignOut,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertCoral),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("confirm_signout_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sair da conta")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(draftName, draftColor) },
-                enabled = draftName.trim().length >= 2,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AcousticCyan,
-                    contentColor = ObsidianBackground
-                )
-            ) {
-                Text("Salvar", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Fechar")
-            }
-        }
-    )
 }

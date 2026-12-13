@@ -187,10 +187,12 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
 
     fun startObservingPublicRooms() {
         if (publicRoomsJob?.isActive == true) return
-        val url = AppNetworkConfig.publicRoomsUrl()
+        val baseUrl = AppNetworkConfig.publicRoomsUrl()
         publicRoomsJob = scope.launch {
             while (isActive) {
                 try {
+                    val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                    val url = SyncWaveFirebaseBootstrap.appendAuthToken(baseUrl, token)
                     val req = Request.Builder()
                         .url(url)
                         .header("Accept", "text/event-stream")
@@ -331,10 +333,12 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
         _privateChatThreads.value = emptyMap()
         _connectionState.value = SignalingConnectionState.CONNECTING
 
-        val sseUrl = AppNetworkConfig.roomRootUrl(roomCode)
+        val baseSseUrl = AppNetworkConfig.roomRootUrl(roomCode)
         streamJob = scope.launch {
             while (isActive) {
                 try {
+                    val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                    val sseUrl = SyncWaveFirebaseBootstrap.appendAuthToken(baseSseUrl, token)
                     val request = Request.Builder()
                         .url(sseUrl)
                         .header("Accept", "text/event-stream")
@@ -451,6 +455,10 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
             put("senderId", message.senderId)
             put("senderName", message.senderName)
             put("text", message.text)
+            put("type", message.type)
+            if (message.imageBase64.isNotBlank()) {
+                put("imageBase64", message.imageBase64)
+            }
             put("timestamp", message.timestamp)
         }
         putJson(AppNetworkConfig.roomPrivateChatMessageUrl(roomId, message.chatId, message.id), json)
@@ -740,15 +748,21 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
             while (msgKeys.hasNext()) {
                 val msgKey = msgKeys.next()
                 val m = msgsObj.optJSONObject(msgKey) ?: continue
+                val msgType = m.optString("type", PrivateChatMessage.TYPE_TEXT)
+                    .ifBlank { PrivateChatMessage.TYPE_TEXT }
                 val text = m.optString("text").trim()
-                if (text.isEmpty()) continue
+                val imageBase64 = m.optString("imageBase64").trim()
+                if (msgType == PrivateChatMessage.TYPE_IMAGE && imageBase64.isEmpty()) continue
+                if (msgType != PrivateChatMessage.TYPE_IMAGE && text.isEmpty()) continue
                 messages += PrivateChatMessage(
                     id = m.optString("id", msgKey),
                     chatId = m.optString("chatId", chatId),
                     senderId = m.optString("senderId"),
                     senderName = m.optString("senderName", "Participante"),
                     text = text,
-                    timestamp = m.optLong("timestamp", 0L)
+                    timestamp = m.optLong("timestamp", 0L),
+                    type = msgType,
+                    imageBase64 = imageBase64
                 )
             }
             result[chatId] = messages.sortedBy { it.timestamp }
@@ -851,6 +865,7 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
                     name = pObj.optString("name", "Participante"),
                     avatarColor = pObj.optString("avatarColor", "#00E5FF")
                         .takeIf { it.startsWith("#") } ?: "#00E5FF",
+                    photoBase64 = pObj.optString("photoBase64"),
                     role = finalRole,
                     permissions = overrides,
                     isSpeaking = pObj.optBoolean("isSpeaking", false),
@@ -916,6 +931,9 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
         put("id", p.id)
         put("name", p.name)
         put("avatarColor", p.avatarColor)
+        if (p.photoBase64.isNotBlank()) {
+            put("photoBase64", p.photoBase64)
+        }
         put("role", p.role.name)
         put("isSpeaking", p.isSpeaking)
         put("speechLevel", p.voiceLevel.toDouble())
@@ -942,6 +960,9 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
             "voiceLevel" to p.voiceLevel.toDouble(),
             "joinedAtMs" to p.joinedAtMs
         )
+        if (p.photoBase64.isNotBlank()) {
+            map["photoBase64"] = p.photoBase64
+        }
         val permMap = mutableMapOf<String, Any>()
         p.permissions.canSpeak?.let { permMap["canSpeak"] = it }
         p.permissions.canChat?.let { permMap["canChat"] = it }
@@ -956,8 +977,10 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
     private fun putJson(url: String, json: JSONObject) {
         scope.launch {
             runCatching {
+                val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                val authedUrl = SyncWaveFirebaseBootstrap.appendAuthToken(url, token)
                 val body = json.toString().toRequestBody(jsonMediaType)
-                val req = Request.Builder().url(url).put(body).build()
+                val req = Request.Builder().url(authedUrl).put(body).build()
                 restClient.newCall(req).execute().close()
             }
         }
@@ -966,8 +989,10 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
     private fun patchJson(url: String, json: JSONObject) {
         scope.launch {
             runCatching {
+                val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                val authedUrl = SyncWaveFirebaseBootstrap.appendAuthToken(url, token)
                 val body = json.toString().toRequestBody(jsonMediaType)
-                val req = Request.Builder().url(url).patch(body).build()
+                val req = Request.Builder().url(authedUrl).patch(body).build()
                 restClient.newCall(req).execute().close()
             }
         }
@@ -976,8 +1001,10 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
     private fun postJson(url: String, json: JSONObject) {
         scope.launch {
             runCatching {
+                val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                val authedUrl = SyncWaveFirebaseBootstrap.appendAuthToken(url, token)
                 val body = json.toString().toRequestBody(jsonMediaType)
-                val req = Request.Builder().url(url).post(body).build()
+                val req = Request.Builder().url(authedUrl).post(body).build()
                 restClient.newCall(req).execute().close()
             }
         }
@@ -986,7 +1013,9 @@ class FirebaseRtdbRoomClient(private val context: Context) : SignalingTransport 
     private fun deleteUrl(url: String) {
         scope.launch {
             runCatching {
-                val req = Request.Builder().url(url).delete().build()
+                val token = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                val authedUrl = SyncWaveFirebaseBootstrap.appendAuthToken(url, token)
+                val req = Request.Builder().url(authedUrl).delete().build()
                 restClient.newCall(req).execute().close()
             }
         }

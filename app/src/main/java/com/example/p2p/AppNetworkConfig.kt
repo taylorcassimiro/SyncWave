@@ -9,8 +9,10 @@ import org.webrtc.PeerConnection
 object AppNetworkConfig {
 
     const val FIREBASE_RTDB_URL = "https://syncwave-app-5d072-default-rtdb.firebaseio.com"
+    const val GOOGLE_WEB_CLIENT_ID = "608769337141-hu0bceukd8ihnidmm51ubchpgsoa1ffd.apps.googleusercontent.com"
     const val DEEP_LINK_SCHEME = "syncwave"
     const val DEEP_LINK_HOST = "entrar"
+    const val DEEP_LINK_HTTPS_HOST = "syncwave.app"
 
     private val STUN_SERVERS = listOf(
         "stun:stun.l.google.com:19302",
@@ -19,6 +21,9 @@ object AppNetworkConfig {
 
     fun buildRoomDeepLink(roomCode: String): String =
         "$DEEP_LINK_SCHEME://$DEEP_LINK_HOST?sala=${sanitizeSegment(roomCode)}"
+
+    fun buildRoomHttpsLink(roomCode: String): String =
+        "https://$DEEP_LINK_HTTPS_HOST/$DEEP_LINK_HOST?sala=${sanitizeSegment(roomCode)}"
 
     fun userProfileUrl(uid: String): String =
         "$FIREBASE_RTDB_URL/users/${sanitizeSegment(uid)}.json"

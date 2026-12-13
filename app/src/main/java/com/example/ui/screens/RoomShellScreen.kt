@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +138,7 @@ fun RoomShellScreen(
     onClosePrivateChat: () -> Unit,
     onPrivateChatDraftChange: (String) -> Unit,
     onSendPrivateChatMessage: () -> Unit,
+    onSendPrivateImageMessage: (String) -> Unit,
     onUpdateRoomPermissions: (RoomPermissions) -> Unit,
     onUpdateParticipantOverrides: (String, ParticipantPermissionOverrides) -> Unit,
     onSetParticipantAdmin: (String, Boolean) -> Unit,
@@ -156,11 +161,16 @@ fun RoomShellScreen(
         else -> if (roomState.isLocalUserHost) "Anfitrião" else "Convidado"
     }
 
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
+        val showBottomNavBar = !useNavigationRail && !isInsidePrivateThread && !isImeVisible
 
         Scaffold(
             containerColor = ObsidianBackground,
+            contentWindowInsets = WindowInsets.statusBars,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
@@ -232,7 +242,7 @@ fun RoomShellScreen(
                 )
             },
             bottomBar = {
-                if (!useNavigationRail) {
+                if (showBottomNavBar) {
                     NavigationBar(
                         containerColor = ObsidianSurface,
                         tonalElevation = 0.dp
@@ -329,7 +339,8 @@ fun RoomShellScreen(
                             onEnterFullscreen = onEnterFullscreen,
                             onChatDraftChange = onChatDraftChange,
                             onSendChatMessage = onSendChatMessage,
-                            onDismissChatMessage = onDismissChatMessage
+                            onDismissChatMessage = onDismissChatMessage,
+                            applyBottomNavBarInset = !showBottomNavBar
                         )
 
                         RoomTab.BROWSER -> WebBrowserTabContent(
@@ -352,7 +363,8 @@ fun RoomShellScreen(
                             onOpenChat = onOpenPrivateChat,
                             onCloseChat = onClosePrivateChat,
                             onDraftChange = onPrivateChatDraftChange,
-                            onSendMessage = onSendPrivateChatMessage
+                            onSendMessage = onSendPrivateChatMessage,
+                            onSendImageMessage = onSendPrivateImageMessage
                         )
 
                         RoomTab.ROOM_SETTINGS -> RoomSettingsTabContent(
@@ -367,8 +379,8 @@ fun RoomShellScreen(
                         )
                     }
 
-                    // Floating Hold-to-Talk button (hidden inside open 1-on-1 private chat thread so it doesn't overlap Send)
-                    if (!isInsidePrivateThread) {
+                    // Floating Hold-to-Talk button (hidden inside open 1-on-1 private chat or while typing)
+                    if (!isInsidePrivateThread && !isImeVisible) {
                         if (uiState.activeTab != RoomTab.BROWSER) {
                             val bottomPadding = if (uiState.activeTab == RoomTab.PLAYER) 78.dp else 14.dp
                             FloatingPushToTalkButton(

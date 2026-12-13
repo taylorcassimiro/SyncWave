@@ -91,6 +91,7 @@ class LocalRoomSyncRepository : RoomSyncRepository {
             id = hostId,
             name = cleanUserName,
             avatarColor = hostProfile.avatarColor,
+            photoBase64 = hostProfile.photoBase64,
             role = ParticipantRole.HOST,
             isLocalUser = true
         )
@@ -142,6 +143,7 @@ class LocalRoomSyncRepository : RoomSyncRepository {
                 id = uid,
                 name = cleanName,
                 avatarColor = userProfile.avatarColor,
+                photoBase64 = userProfile.photoBase64,
                 role = selfRole,
                 permissions = existingSelf?.permissions ?: ParticipantPermissionOverrides(),
                 isLocalUser = true
@@ -166,6 +168,7 @@ class LocalRoomSyncRepository : RoomSyncRepository {
             id = uid,
             name = cleanName,
             avatarColor = userProfile.avatarColor,
+            photoBase64 = userProfile.photoBase64,
             role = ParticipantRole.GUEST,
             isLocalUser = true
         )

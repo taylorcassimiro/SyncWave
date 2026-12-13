@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,8 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +86,7 @@ fun AuthScreen(
     pendingRoomCode: String?,
     onSignUp: (username: String, avatarColor: String, email: String, password: String) -> Unit,
     onSignIn: (email: String, password: String) -> Unit,
+    onGoogleSignIn: () -> Unit,
     onQuickGuestSignIn: (username: String, avatarColor: String) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
@@ -116,12 +122,12 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 22.dp, vertical = 20.dp),
+                .padding(horizontal = 22.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Brand Header
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Image(
                 painter = painterResource(id = R.drawable.img_syncwave_icon_1796928123898),
                 contentDescription = "Logo SyncWave",
@@ -208,7 +214,6 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (isSignUpMode) {
-                        // Live Neon Avatar Preview + Color Picker
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -425,34 +430,59 @@ fun AuthScreen(
                         }
                     }
 
-                    if (isSignUpMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                color = ObsidianOutline.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                text = "ou",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                color = ObsidianOutline.copy(alpha = 0.6f)
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = ObsidianOutline.copy(alpha = 0.6f)
+                        )
+                        Text(
+                            text = "ou",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = ObsidianOutline.copy(alpha = 0.6f)
+                        )
+                    }
 
+                    // Entrar com Google button (always available on both Criar Conta & Entrar)
+                    Button(
+                        onClick = onGoogleSignIn,
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF1F1F1F),
+                            disabledContainerColor = Color.White.copy(alpha = 0.5f),
+                            disabledContentColor = Color(0xFF1F1F1F).copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("auth_google_signin_button")
+                    ) {
+                        GoogleGMark(modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Entrar com Google",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (isSignUpMode) {
                         OutlinedButton(
                             onClick = { onQuickGuestSignIn(username, selectedColorHex) },
                             enabled = !isLoading && username.trim().length >= 2,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(48.dp)
                                 .testTag("auth_quick_guest_button")
                         ) {
                             Icon(
@@ -474,6 +504,60 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun GoogleGMark(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.18f
+        val inset = strokeWidth * 0.5f
+        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        val topLeft = Offset(inset, inset)
+
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = -145f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 145f,
+            sweepAngle = 70f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 45f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -10f,
+            sweepAngle = 60f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(size.width * 0.52f, size.height * 0.50f),
+            end = Offset(size.width * 0.92f, size.height * 0.50f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Butt
+        )
     }
 }
 

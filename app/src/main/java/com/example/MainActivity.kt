@@ -37,7 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.service.SyncWavePlaybackService
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FullscreenPlayerOverlay
-import com.example.ui.screens.LobbyScreen
+import com.example.ui.screens.HomeShellScreen
+import com.example.ui.screens.OnboardingTutorialOverlay
 import com.example.ui.screens.RoomShellScreen
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ObsidianBackground
@@ -103,7 +104,13 @@ class MainActivity : ComponentActivity() {
 
     private fun extractDeepLinkRoomCode(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        if (!data.scheme.equals("syncwave", ignoreCase = true)) return null
+        val isCustomScheme = data.scheme.equals("syncwave", ignoreCase = true) &&
+            data.host.equals("entrar", ignoreCase = true)
+        val isHttpsInvite = data.scheme.equals("https", ignoreCase = true) &&
+            data.host.equals("syncwave.app", ignoreCase = true) &&
+            (data.path?.startsWith("/entrar", ignoreCase = true) == true)
+
+        if (!isCustomScheme && !isHttpsInvite) return null
         val salaParam = data.getQueryParameter("sala")
             ?: data.lastPathSegment
             ?: return null
@@ -218,6 +225,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                     pendingRoomCode = uiState.pendingDeepLinkRoomCode,
                     onSignUp = viewModel::signUpWithEmail,
                     onSignIn = viewModel::signInWithEmail,
+                    onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onQuickGuestSignIn = viewModel::signInAnonymously,
                     contentPadding = innerPadding
                 )
@@ -225,28 +233,30 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
         }
 
         activeRoom == null -> {
-            Scaffold(
-                containerColor = ObsidianBackground,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                modifier = Modifier.fillMaxSize()
-            ) { innerPadding ->
-                LobbyScreen(
-                    currentUser = currentUser,
-                    roomNameInput = uiState.createRoomNameInput,
-                    isPublicRoom = uiState.createRoomIsPublic,
-                    joinCode = uiState.joinCodeInput,
-                    publicRoomSearchQuery = uiState.publicRoomSearchQuery,
-                    publicRooms = uiState.publicRooms,
-                    onRoomNameChange = viewModel::updateCreateRoomName,
-                    onIsPublicRoomChange = viewModel::updateCreateRoomIsPublic,
-                    onJoinCodeChange = viewModel::updateJoinCode,
-                    onPublicRoomSearchChange = viewModel::updatePublicRoomSearchQuery,
-                    onCreateRoom = viewModel::createRoom,
-                    onJoinRoom = viewModel::joinRoom,
-                    onJoinPublicRoom = viewModel::joinPublicRoom,
-                    onUpdateProfile = viewModel::updateUserProfile,
-                    onSignOut = viewModel::signOut,
-                    contentPadding = innerPadding
+            HomeShellScreen(
+                currentUser = currentUser,
+                isSavingProfile = uiState.isSavingProfile,
+                roomNameInput = uiState.createRoomNameInput,
+                isPublicRoom = uiState.createRoomIsPublic,
+                joinCode = uiState.joinCodeInput,
+                publicRoomSearchQuery = uiState.publicRoomSearchQuery,
+                publicRooms = uiState.publicRooms,
+                snackbarHostState = snackbarHostState,
+                onRoomNameChange = viewModel::updateCreateRoomName,
+                onIsPublicRoomChange = viewModel::updateCreateRoomIsPublic,
+                onJoinCodeChange = viewModel::updateJoinCode,
+                onPublicRoomSearchChange = viewModel::updatePublicRoomSearchQuery,
+                onCreateRoom = viewModel::createRoom,
+                onJoinRoom = viewModel::joinRoom,
+                onJoinPublicRoom = viewModel::joinPublicRoom,
+                onSaveProfile = viewModel::updateUserProfile,
+                onOpenTutorial = viewModel::replayOnboardingTutorial,
+                onSignOut = viewModel::signOut
+            )
+
+            if (uiState.showOnboardingTutorial) {
+                OnboardingTutorialOverlay(
+                    onFinish = viewModel::dismissOnboardingTutorial
                 )
             }
         }
@@ -305,6 +315,7 @@ private fun SyncWaveAppRoot(viewModel: SyncWaveViewModel) {
                 onClosePrivateChat = viewModel::closePrivateChat,
                 onPrivateChatDraftChange = viewModel::updatePrivateChatDraft,
                 onSendPrivateChatMessage = viewModel::sendPrivateChatMessage,
+                onSendPrivateImageMessage = viewModel::sendPrivateImageMessage,
                 onUpdateRoomPermissions = viewModel::updateRoomPermissions,
                 onUpdateParticipantOverrides = viewModel::updateParticipantOverrides,
                 onSetParticipantAdmin = viewModel::setParticipantAdmin,

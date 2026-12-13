@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -10,6 +11,7 @@ import com.example.audio.AudioRouteMonitor
 import com.example.audio.AudioRouteState
 import com.example.audio.PttTelemetryState
 import com.example.audio.PushToTalkRecorder
+import com.example.audio.RoomSoundEffects
 import com.example.auth.SyncWaveAuthManager
 import com.example.auth.UserProfile
 import com.example.data.DetectedWebStream
@@ -64,6 +66,8 @@ data class SyncWaveUiState(
     val currentUser: UserProfile? = null,
     val authLoading: Boolean = false,
     val authError: String? = null,
+    val isSavingProfile: Boolean = false,
+    val showOnboardingTutorial: Boolean = false,
     val pendingDeepLinkRoomCode: String? = null,
     val createRoomNameInput: String = "",
     val createRoomIsPublic: Boolean = true,
@@ -101,15 +105,22 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
     private val localHttpServer = LocalMediaHttpServer(application)
     private val webStreamProbe = WebStreamProbe()
     private val pttRecorder = PushToTalkRecorder(application)
+    private val roomSoundEffects = RoomSoundEffects()
     private val audioRouteMonitor = AudioRouteMonitor(application)
     private val rtdbRoomClient = FirebaseRtdbRoomClient(application)
     private val p2pSessionManager = SyncWaveP2pSessionManager(application)
+    private val onboardingPrefs = application.getSharedPreferences(
+        "syncwave_onboarding_prefs",
+        Context.MODE_PRIVATE
+    )
 
     private var playbackService: SyncWavePlaybackService? = null
     private var playbackCollectJob: Job? = null
     private val remoteVoiceDecayJobs = ConcurrentHashMap<String, Job>()
     private val probedCandidateUrls = Collections.synchronizedSet(mutableSetOf<String>())
     private val readPrivateMessageIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val knownRoomParticipantIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private var hasInitialParticipantsSnapshot = false
     private var lastAppliedRemoteUpdateAtMs: Long = 0L
     private var lastPublishedPublicCount: Int = -1
 
@@ -128,10 +139,13 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             val restored = authManager.restoreSession()
+            val shouldShowTutorial = restored != null &&
+                !onboardingPrefs.getBoolean("tutorial_completed", false)
             _uiState.update {
                 it.copy(
                     isAuthChecking = false,
-                    currentUser = restored
+                    currentUser = restored,
+                    showOnboardingTutorial = shouldShowTutorial
                 )
             }
             if (restored != null) {
@@ -252,6 +266,21 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    // ---- Onboarding Tutorial ----
+
+    fun dismissOnboardingTutorial() {
+        onboardingPrefs.edit().putBoolean("tutorial_completed", true).apply()
+        _uiState.update { it.copy(showOnboardingTutorial = false) }
+    }
+
+    fun replayOnboardingTutorial() {
+        _uiState.update { it.copy(showOnboardingTutorial = true) }
+    }
+
+    private fun shouldShowFirstLaunchTutorial(): Boolean {
+        return !onboardingPrefs.getBoolean("tutorial_completed", false)
+    }
+
     // ---- Authentication & Account Profile ----
 
     fun signUpWithEmail(username: String, avatarColor: String, email: String, password: String) {
@@ -264,6 +293,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                             authLoading = false,
                             authError = null,
                             currentUser = profile,
+                            showOnboardingTutorial = shouldShowFirstLaunchTutorial(),
                             snackbarMessage = "Bem-vindo, ${profile.username}!"
                         )
                     }
@@ -273,7 +303,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             authLoading = false,
-                            authError = err.message ?: "Não foi possível criar sua conta."
+                            authError = err.localizedMessage ?: err.message ?: "Não foi possível criar sua conta."
                         )
                     }
                 }
@@ -290,6 +320,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                             authLoading = false,
                             authError = null,
                             currentUser = profile,
+                            showOnboardingTutorial = shouldShowFirstLaunchTutorial(),
                             snackbarMessage = "Bem-vindo de volta, ${profile.username}!"
                         )
                     }
@@ -299,7 +330,34 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             authLoading = false,
-                            authError = err.message ?: "Não foi possível entrar."
+                            authError = err.localizedMessage ?: err.message ?: "Não foi possível entrar."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun signInWithGoogle(activityContext: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, authError = null) }
+            authManager.signInWithGoogle(activityContext)
+                .onSuccess { profile ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = null,
+                            currentUser = profile,
+                            showOnboardingTutorial = shouldShowFirstLaunchTutorial(),
+                            snackbarMessage = "Conectado como ${profile.username}!"
+                        )
+                    }
+                    consumePendingDeepLinkIfReady()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            authError = err.localizedMessage ?: err.message ?: "Não foi possível entrar com o Google."
                         )
                     }
                 }
@@ -316,6 +374,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                             authLoading = false,
                             authError = null,
                             currentUser = profile,
+                            showOnboardingTutorial = shouldShowFirstLaunchTutorial(),
                             snackbarMessage = "Perfil criado! Olá, ${profile.username}."
                         )
                     }
@@ -325,27 +384,41 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update {
                         it.copy(
                             authLoading = false,
-                            authError = err.message ?: "Não foi possível iniciar sua sessão."
+                            authError = err.localizedMessage ?: err.message ?: "Não foi possível iniciar sua sessão."
                         )
                     }
                 }
         }
     }
 
-    fun updateUserProfile(newUsername: String, newAvatarColor: String) {
+    fun updateUserProfile(
+        newUsername: String,
+        newBio: String,
+        newAvatarColor: String,
+        newPhotoBase64: String
+    ) {
         val current = _uiState.value.currentUser ?: return
         viewModelScope.launch {
-            authManager.updateProfile(current, newUsername, newAvatarColor)
+            _uiState.update { it.copy(isSavingProfile = true) }
+            authManager.updateProfile(
+                current = current,
+                newUsername = newUsername,
+                newBio = newBio,
+                newAvatarColor = newAvatarColor,
+                newPhotoBase64 = newPhotoBase64
+            )
                 .onSuccess { updated ->
                     _uiState.update {
                         it.copy(
+                            isSavingProfile = false,
                             currentUser = updated,
-                            snackbarMessage = "Perfil atualizado!"
+                            snackbarMessage = "Perfil salvo com sucesso!"
                         )
                     }
                 }
                 .onFailure { err ->
-                    showMessage(err.message ?: "Erro ao atualizar perfil.")
+                    _uiState.update { it.copy(isSavingProfile = false) }
+                    showMessage(err.localizedMessage ?: err.message ?: "Erro ao atualizar perfil.")
                 }
         }
     }
@@ -358,6 +431,7 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     currentUser = null,
                     authError = null,
+                    showOnboardingTutorial = false,
                     createRoomNameInput = "",
                     joinCodeInput = "",
                     snackbarMessage = "Você saiu da conta."
@@ -424,6 +498,9 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         lastAppliedRemoteUpdateAtMs = 0L
         lastPublishedPublicCount = -1
         readPrivateMessageIds.clear()
+        knownRoomParticipantIds.clear()
+        knownRoomParticipantIds.add(user.uid)
+        hasInitialParticipantsSnapshot = true
 
         repository.createRoom(user, roomName, isPublic)
             .onSuccess { room ->
@@ -501,6 +578,9 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         lastAppliedRemoteUpdateAtMs = 0L
         lastPublishedPublicCount = -1
         readPrivateMessageIds.clear()
+        knownRoomParticipantIds.clear()
+        knownRoomParticipantIds.add(user.uid)
+        hasInitialParticipantsSnapshot = false
 
         repository.joinRoom(
             roomCode = code,
@@ -568,6 +648,8 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
         remoteVoiceDecayJobs.clear()
         probedCandidateUrls.clear()
         readPrivateMessageIds.clear()
+        knownRoomParticipantIds.clear()
+        hasInitialParticipantsSnapshot = false
         lastPublishedPublicCount = -1
         _uiState.update {
             it.copy(
@@ -735,6 +817,39 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
                 privateChatDraft = "",
                 privateChatThreads = updatedThreads
             )
+        }
+        rtdbRoomClient.sendPrivateMessage(room.roomCode, msg)
+    }
+
+    fun sendPrivateImageMessage(imageBase64: String) {
+        val room = _uiState.value.roomState ?: return
+        val partnerId = _uiState.value.activePrivateChatPartnerId ?: return
+        if (imageBase64.isBlank()) return
+
+        val chatId = buildPrivateChatId(room.localUserId, partnerId)
+        val senderName = room.localParticipant?.name
+            ?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.currentUser?.username
+            ?: "Você"
+
+        val msg = PrivateChatMessage(
+            id = "dm_img_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+            chatId = chatId,
+            senderId = room.localUserId,
+            senderName = senderName,
+            text = "",
+            timestamp = System.currentTimeMillis(),
+            type = PrivateChatMessage.TYPE_IMAGE,
+            imageBase64 = imageBase64
+        )
+        readPrivateMessageIds.add(msg.id)
+
+        val updatedThreads = _uiState.value.privateChatThreads.toMutableMap()
+        val existing = updatedThreads[chatId].orEmpty()
+        updatedThreads[chatId] = (existing + msg).distinctBy { it.id }.sortedBy { it.timestamp }
+
+        _uiState.update {
+            it.copy(privateChatThreads = updatedThreads)
         }
         rtdbRoomClient.sendPrivateMessage(room.roomCode, msg)
     }
@@ -1227,9 +1342,13 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
 
     fun buildInviteShareText(): String {
         val room = _uiState.value.roomState ?: return ""
+        val httpsLink = AppNetworkConfig.buildRoomHttpsLink(room.roomCode)
         val deepLink = AppNetworkConfig.buildRoomDeepLink(room.roomCode)
         val mediaHint = room.mediaSource?.let { "\nAssistindo agora: ${it.title}" } ?: ""
-        return "Entre na sala \"${room.displayRoomName}\" no SyncWave!\nCódigo: ${room.roomCode}\nLink direto: $deepLink$mediaHint"
+        return "Entre na sala \"${room.displayRoomName}\" no SyncWave!\n" +
+            "Código: ${room.roomCode}\n" +
+            "Link: $httpsLink\n" +
+            "Abrir no app: $deepLink$mediaHint"
     }
 
     fun showMessage(message: String) {
@@ -1250,6 +1369,23 @@ class SyncWaveViewModel(application: Application) : AndroidViewModel(application
             leaveRoom()
             showMessage("Você foi banido da sala.")
             return
+        }
+
+        // Detect newly joined participants and play the ascending join chime
+        val remoteIds = doc.participants.map { it.id }.toSet()
+        if (!hasInitialParticipantsSnapshot) {
+            knownRoomParticipantIds.addAll(remoteIds)
+            knownRoomParticipantIds.add(room.localUserId)
+            hasInitialParticipantsSnapshot = true
+        } else {
+            val newlyJoined = remoteIds.filter { id ->
+                id != room.localUserId && id !in knownRoomParticipantIds
+            }
+            knownRoomParticipantIds.retainAll(remoteIds + room.localUserId)
+            knownRoomParticipantIds.addAll(remoteIds)
+            if (newlyJoined.isNotEmpty()) {
+                roomSoundEffects.playParticipantJoinChime()
+            }
         }
 
         repository.applyRemoteRoomDocument(

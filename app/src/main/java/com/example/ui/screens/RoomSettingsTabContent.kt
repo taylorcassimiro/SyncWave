@@ -68,6 +68,7 @@ import com.example.data.RoomParticipant
 import com.example.data.RoomPermissions
 import com.example.data.RoomState
 import com.example.ui.components.PulsingSpeakingDot
+import com.example.ui.components.UserAvatarCircle
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.ObsidianBackground
@@ -522,25 +523,14 @@ private fun ParticipantRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(avatarColor.copy(alpha = 0.2f))
-                    .border(
-                        width = if (participant.isSpeaking) 2.5.dp else 1.5.dp,
-                        color = if (participant.isSpeaking) SignalEmerald else avatarColor,
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = participant.name.take(1).uppercase().ifBlank { "?" },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = avatarColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            UserAvatarCircle(
+                name = participant.name,
+                avatarColorHex = participant.avatarColor,
+                photoBase64 = participant.photoBase64,
+                size = 42.dp,
+                borderWidth = if (participant.isSpeaking) 2.5.dp else 1.5.dp,
+                borderColorOverride = if (participant.isSpeaking) SignalEmerald else null
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -650,21 +640,13 @@ private fun ParticipantModerationSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(avatarColor.copy(alpha = 0.22f))
-                    .border(2.dp, avatarColor, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = participant.name.take(1).uppercase().ifBlank { "?" },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = avatarColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            UserAvatarCircle(
+                name = participant.name,
+                avatarColorHex = participant.avatarColor,
+                photoBase64 = participant.photoBase64,
+                size = 48.dp,
+                borderWidth = 2.dp
+            )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = participant.name,

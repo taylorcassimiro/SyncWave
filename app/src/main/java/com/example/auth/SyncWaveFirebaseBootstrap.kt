@@ -6,33 +6,16 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.FirebaseDatabase
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
- * Safely bootstraps FirebaseApp and FirebaseDatabase for SyncWave's Realtime Database URL.
- * Uses native google-services.json when bundled; falls back to programmatic FirebaseOptions
- * so Firebase Realtime Database presence & onDisconnect().removeValue() always work cleanly.
+ * Bootstraps FirebaseApp, FirebaseAuth, and FirebaseDatabase for SyncWave using the bundled
+ * google-services.json configuration and Realtime Database URL.
  */
 object SyncWaveFirebaseBootstrap {
 
     private val initLock = Any()
-
-    @Volatile
-    private var nativeConfigDetected: Boolean? = null
-
-    fun hasNativeGoogleServicesConfig(context: Context): Boolean {
-        nativeConfigDetected?.let { return it }
-        val appCtx = context.applicationContext
-        val apiKeyResId = appCtx.resources.getIdentifier(
-            "google_api_key",
-            "string",
-            appCtx.packageName
-        )
-        val detected = apiKeyResId != 0 && runCatching {
-            appCtx.getString(apiKeyResId).isNotBlank()
-        }.getOrDefault(false)
-        nativeConfigDetected = detected
-        return detected
-    }
 
     fun ensureInitialized(context: Context): FirebaseApp? {
         val appCtx = context.applicationContext
@@ -41,12 +24,16 @@ object SyncWaveFirebaseBootstrap {
             if (existing.isNotEmpty()) {
                 return existing.first()
             }
+            // Prefer native google-services.json auto-initialization first
+            val defaultInit = runCatching { FirebaseApp.initializeApp(appCtx) }.getOrNull()
+            if (defaultInit != null) {
+                return defaultInit
+            }
             return runCatching {
                 val options = FirebaseOptions.Builder()
                     .setDatabaseUrl(AppNetworkConfig.FIREBASE_RTDB_URL)
                     .setProjectId("syncwave-app-5d072")
-                    .setApplicationId("1:000000000000:android:syncwave")
-                    .setApiKey("syncwave-rtdb-presence")
+                    .setApplicationId("1:608769337141:android:8398decf5f717fd4794e7c")
                     .build()
                 FirebaseApp.initializeApp(appCtx, options)
             }.getOrNull()
@@ -60,9 +47,29 @@ object SyncWaveFirebaseBootstrap {
         }.getOrNull()
     }
 
-    fun getFirebaseAuthIfAvailable(context: Context): FirebaseAuth? {
-        if (!hasNativeGoogleServicesConfig(context)) return null
+    fun getFirebaseAuth(context: Context): FirebaseAuth? {
         val app = ensureInitialized(context) ?: return null
         return runCatching { FirebaseAuth.getInstance(app) }.getOrNull()
+    }
+
+    suspend fun getCurrentIdToken(context: Context): String? {
+        val user = getFirebaseAuth(context)?.currentUser ?: return null
+        return runCatching {
+            suspendCancellableCoroutine<String?> { cont ->
+                user.getIdToken(false)
+                    .addOnSuccessListener { result ->
+                        if (cont.isActive) cont.resume(result.token)
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(null)
+                    }
+            }
+        }.getOrNull()
+    }
+
+    fun appendAuthToken(url: String, token: String?): String {
+        if (token.isNullOrBlank()) return url
+        val separator = if ('?' in url) '&' else '?'
+        return "$url${separator}auth=$token"
     }
 }

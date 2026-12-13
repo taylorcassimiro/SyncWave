@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "608769337141",
+    "firebase_url": "https://syncwave-app-5d072-default-rtdb.firebaseio.com",
+    "project_id": "syncwave-app-5d072",
+    "storage_bucket": "syncwave-app-5d072.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:608769337141:android:8398decf5f717fd4794e7c",
+        "android_client_info": {
+          "package_name": "com.aistudio.syncwave.k7m2px"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "608769337141-r76jt795lkc4ph22mmmqbdfhb98qqttc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.syncwave.k7m2px",
+            "certificate_hash": "39dad94d1cd84c38ff4e43a731e574580bad07de"
+          }
+        },
+        {
+          "client_id": "608769337141-hu0bceukd8ihnidmm51ubchpgsoa1ffd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8Z3WITPzeK44kiIaZHGIsre1Yn1d_RwU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "608769337141-hu0bceukd8ihnidmm51ubchpgsoa1ffd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

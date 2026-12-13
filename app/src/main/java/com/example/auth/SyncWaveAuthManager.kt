@@ -1,38 +1,39 @@
 package com.example.auth
 
 import android.content.Context
-import android.util.Base64
 import android.util.Patterns
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.p2p.AppNetworkConfig
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-
-private val Context.authDataStore by preferencesDataStore(name = "syncwave_auth_prefs")
 
 data class UserProfile(
     val uid: String,
     val username: String,
     val avatarColor: String,
+    val bio: String = "",
+    val photoBase64: String = "",
     val email: String = "",
     val isAnonymous: Boolean = false
 )
@@ -53,19 +54,25 @@ object NeonAvatarPalette {
 }
 
 /**
- * Manages persistent user authentication and profile synchronization at Firebase RTDB `users/{uid}`.
- * Uses Firebase Auth natively when google-services.json is configured, and seamlessly falls back to
- * salted PBKDF2-HMAC-SHA256 account records on Firebase RTDB + DataStore persistence so users stay
- * logged in across app restarts with a single stable UID.
+ * Manages persistent Firebase Authentication (Email/Password, Google Sign-In via Credential Manager,
+ * and Anonymous quick sign-in), Realtime Database `users/{uid}` profile sync, and SharedPreferences
+ * local session caching so users remain logged in across app launches until explicit sign-out.
  */
 class SyncWaveAuthManager(private val context: Context) {
 
-    private object PrefKeys {
-        val UID = stringPreferencesKey("auth_uid")
-        val USERNAME = stringPreferencesKey("auth_username")
-        val AVATAR_COLOR = stringPreferencesKey("auth_avatar_color")
-        val EMAIL = stringPreferencesKey("auth_email")
-        val IS_ANONYMOUS = booleanPreferencesKey("auth_is_anonymous")
+    private companion object {
+        const val PREFS_NAME = "syncwave_profile_cache"
+        const val KEY_UID = "auth_uid"
+        const val KEY_USERNAME = "auth_username"
+        const val KEY_AVATAR_COLOR = "auth_avatar_color"
+        const val KEY_BIO = "auth_bio"
+        const val KEY_PHOTO_BASE64 = "auth_photo_base64"
+        const val KEY_EMAIL = "auth_email"
+        const val KEY_IS_ANONYMOUS = "auth_is_anonymous"
+    }
+
+    private val prefs by lazy {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -75,46 +82,54 @@ class SyncWaveAuthManager(private val context: Context) {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val secureRandom = SecureRandom()
 
     suspend fun restoreSession(): UserProfile? = withContext(Dispatchers.IO) {
-        val prefs = context.authDataStore.data.first()
-        val storedUid = prefs[PrefKeys.UID]?.trim().orEmpty()
-        val storedName = prefs[PrefKeys.USERNAME]?.trim().orEmpty()
-        val storedColor = prefs[PrefKeys.AVATAR_COLOR]?.takeIf { it.startsWith("#") }
-            ?: NeonAvatarPalette.DEFAULT_COLOR
-        val storedEmail = prefs[PrefKeys.EMAIL].orEmpty()
-        val storedAnon = prefs[PrefKeys.IS_ANONYMOUS] ?: false
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+        val fbUser = firebaseAuth?.currentUser
+        val cached = readLocalCache()
 
-        if (storedUid.isNotBlank() && storedName.isNotBlank()) {
-            val remote = fetchUserProfile(storedUid)
+        if (fbUser != null) {
+            val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+            val remote = withTimeoutOrNull(4_500L) {
+                fetchUserProfile(fbUser.uid, idToken)
+            }
+
+            val fallbackName = cached?.takeIf { it.uid == fbUser.uid }?.username
+                ?.takeIf { it.isNotBlank() }
+                ?: fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
+                ?: fbUser.email?.substringBefore("@")?.take(24)?.takeIf { it.isNotBlank() }
+                ?: "Usuário"
+
             val resolved = if (remote != null && remote.username.isNotBlank()) {
                 remote.copy(
-                    email = remote.email.ifBlank { storedEmail },
-                    isAnonymous = storedAnon
+                    email = remote.email.ifBlank { fbUser.email.orEmpty() },
+                    isAnonymous = fbUser.isAnonymous
+                )
+            } else if (cached != null && cached.uid == fbUser.uid && cached.username.isNotBlank()) {
+                cached.copy(
+                    email = cached.email.ifBlank { fbUser.email.orEmpty() },
+                    isAnonymous = fbUser.isAnonymous
                 )
             } else {
                 UserProfile(
-                    uid = storedUid,
-                    username = storedName,
-                    avatarColor = storedColor,
-                    email = storedEmail,
-                    isAnonymous = storedAnon
+                    uid = fbUser.uid,
+                    username = fallbackName,
+                    avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
+                    bio = "",
+                    photoBase64 = "",
+                    email = fbUser.email.orEmpty(),
+                    isAnonymous = fbUser.isAnonymous
                 )
             }
-            saveLocalSession(resolved)
+
+            saveLocalCache(resolved)
+            if (remote == null) {
+                runCatching { writeUserProfile(resolved, idToken) }
+            }
             return@withContext resolved
         }
 
-        // Also check native FirebaseAuth currentUser if present
-        val fbUser = SyncWaveFirebaseBootstrap.getFirebaseAuthIfAvailable(context)?.currentUser
-        if (fbUser != null) {
-            val remote = fetchUserProfile(fbUser.uid)
-            if (remote != null && remote.username.isNotBlank()) {
-                saveLocalSession(remote)
-                return@withContext remote
-            }
-        }
+        // If FirebaseAuth has no active user, do not auto-restore stale sessions
         null
     }
 
@@ -130,68 +145,54 @@ class SyncWaveAuthManager(private val context: Context) {
             ?: NeonAvatarPalette.DEFAULT_COLOR
 
         if (cleanName.length < 2) {
-            return@withContext Result.failure(IllegalArgumentException("Escolha um nome de usuário com pelo menos 2 caracteres."))
+            return@withContext Result.failure(
+                IllegalArgumentException("Escolha um nome de usuário com pelo menos 2 caracteres.")
+            )
         }
         if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-            return@withContext Result.failure(IllegalArgumentException("Informe um endereço de e-mail válido."))
+            return@withContext Result.failure(
+                IllegalArgumentException("Informe um endereço de e-mail válido.")
+            )
         }
         if (password.length < 6) {
-            return@withContext Result.failure(IllegalArgumentException("A senha deve ter pelo menos 6 caracteres."))
+            return@withContext Result.failure(
+                IllegalArgumentException("A senha deve ter pelo menos 6 caracteres.")
+            )
         }
 
-        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuthIfAvailable(context)
-        if (firebaseAuth != null) {
-            return@withContext runCatching {
-                val authResult = suspendCancellableCoroutine { cont ->
-                    firebaseAuth.createUserWithEmailAndPassword(cleanEmail, password)
-                        .addOnSuccessListener { cont.resume(it) }
-                        .addOnFailureListener { cont.resumeWithException(it) }
-                }
-                val uid = authResult.user?.uid
-                    ?: throw IllegalStateException("Não foi possível criar a conta.")
-                val profile = UserProfile(
-                    uid = uid,
-                    username = cleanName,
-                    avatarColor = cleanColor,
-                    email = cleanEmail,
-                    isAnonymous = false
-                )
-                writeUserProfile(profile)
-                saveLocalSession(profile)
-                profile
-            }
-        }
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Serviço de autenticação indisponível no momento.")
+            )
 
-        // Direct RTDB persistent account with salted PBKDF2-HMAC-SHA256 password hash
         runCatching {
-            val emailHash = sha256Hex(cleanEmail)
-            val existingAccount = fetchJson(AppNetworkConfig.userAccountUrl(emailHash))
-            if (existingAccount != null && existingAccount.optString("uid").isNotBlank()) {
-                throw IllegalArgumentException("Este e-mail já está cadastrado. Use a aba Entrar.")
+            val authResult = suspendCancellableCoroutine { cont ->
+                firebaseAuth.createUserWithEmailAndPassword(cleanEmail, password)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
             }
+            val fbUser = authResult.user
+                ?: throw IllegalStateException("Não foi possível concluir o cadastro.")
 
-            val uid = "u_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-            val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
-            val hash = pbkdf2Hash(password, salt)
-
-            val accountJson = JSONObject().apply {
-                put("uid", uid)
-                put("email", cleanEmail)
-                put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-                put("passwordHash", Base64.encodeToString(hash, Base64.NO_WRAP))
-                put("createdAtMs", System.currentTimeMillis())
+            runCatching {
+                val updates = UserProfileChangeRequest.Builder()
+                    .setDisplayName(cleanName)
+                    .build()
+                fbUser.updateProfile(updates)
             }
-            putJsonOrThrow(AppNetworkConfig.userAccountUrl(emailHash), accountJson)
 
             val profile = UserProfile(
-                uid = uid,
+                uid = fbUser.uid,
                 username = cleanName,
                 avatarColor = cleanColor,
+                bio = "",
+                photoBase64 = "",
                 email = cleanEmail,
                 isAnonymous = false
             )
-            writeUserProfile(profile)
-            saveLocalSession(profile)
+            val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+            writeUserProfile(profile, idToken)
+            saveLocalCache(profile)
             profile
         }
     }
@@ -202,65 +203,138 @@ class SyncWaveAuthManager(private val context: Context) {
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim().lowercase(Locale.US)
         if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-            return@withContext Result.failure(IllegalArgumentException("Informe um endereço de e-mail válido."))
+            return@withContext Result.failure(
+                IllegalArgumentException("Informe um endereço de e-mail válido.")
+            )
         }
         if (password.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Digite sua senha."))
         }
 
-        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuthIfAvailable(context)
-        if (firebaseAuth != null) {
-            return@withContext runCatching {
-                val authResult = suspendCancellableCoroutine { cont ->
-                    firebaseAuth.signInWithEmailAndPassword(cleanEmail, password)
-                        .addOnSuccessListener { cont.resume(it) }
-                        .addOnFailureListener { cont.resumeWithException(it) }
-                }
-                val uid = authResult.user?.uid
-                    ?: throw IllegalStateException("Não foi possível entrar na conta.")
-                val remote = fetchUserProfile(uid)
-                val profile = remote?.copy(email = cleanEmail, isAnonymous = false) ?: UserProfile(
-                    uid = uid,
-                    username = cleanEmail.substringBefore("@").take(20).ifBlank { "Usuário" },
-                    avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
-                    email = cleanEmail,
-                    isAnonymous = false
-                )
-                if (remote == null) writeUserProfile(profile)
-                saveLocalSession(profile)
-                profile
-            }
-        }
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Serviço de autenticação indisponível no momento.")
+            )
 
         runCatching {
-            val emailHash = sha256Hex(cleanEmail)
-            val account = fetchJson(AppNetworkConfig.userAccountUrl(emailHash))
-                ?: throw IllegalArgumentException("Conta não encontrada. Crie uma conta primeiro.")
+            val authResult = suspendCancellableCoroutine { cont ->
+                firebaseAuth.signInWithEmailAndPassword(cleanEmail, password)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+            }
+            val fbUser = authResult.user
+                ?: throw IllegalStateException("Não foi possível entrar na conta.")
 
-            val uid = account.optString("uid")
-            val saltB64 = account.optString("salt")
-            val expectedHashB64 = account.optString("passwordHash")
-            if (uid.isBlank() || saltB64.isBlank() || expectedHashB64.isBlank()) {
-                throw IllegalArgumentException("Credenciais inválidas.")
+            val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+            val remote = fetchUserProfile(fbUser.uid, idToken)
+            val profile = if (remote != null && remote.username.isNotBlank()) {
+                remote.copy(email = cleanEmail, isAnonymous = false)
+            } else {
+                val fallbackName = fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
+                    ?: cleanEmail.substringBefore("@").take(24).ifBlank { "Usuário" }
+                UserProfile(
+                    uid = fbUser.uid,
+                    username = fallbackName,
+                    avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
+                    bio = "",
+                    photoBase64 = "",
+                    email = cleanEmail,
+                    isAnonymous = false
+                ).also { writeUserProfile(it, idToken) }
             }
 
-            val salt = Base64.decode(saltB64, Base64.NO_WRAP)
-            val expectedHash = Base64.decode(expectedHashB64, Base64.NO_WRAP)
-            val actualHash = pbkdf2Hash(password, salt)
-            if (!MessageDigest.isEqual(actualHash, expectedHash)) {
-                throw IllegalArgumentException("E-mail ou senha incorretos.")
-            }
-
-            val remote = fetchUserProfile(uid)
-            val profile = remote?.copy(email = cleanEmail, isAnonymous = false) ?: UserProfile(
-                uid = uid,
-                username = cleanEmail.substringBefore("@").take(20).ifBlank { "Usuário" },
-                avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
-                email = cleanEmail,
-                isAnonymous = false
-            )
-            saveLocalSession(profile)
+            saveLocalCache(profile)
             profile
+        }
+    }
+
+    suspend fun signInWithGoogle(activityContext: Context): Result<UserProfile> {
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+            ?: return Result.failure(
+                IllegalStateException("Serviço de autenticação indisponível no momento.")
+            )
+
+        val credentialManager = CredentialManager.create(activityContext)
+
+        val idTokenCredential = try {
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(AppNetworkConfig.GOOGLE_WEB_CLIENT_ID)
+                .setAutoSelectEnabled(false)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+            val response = try {
+                credentialManager.getCredential(activityContext, request)
+            } catch (_: NoCredentialException) {
+                val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(
+                    AppNetworkConfig.GOOGLE_WEB_CLIENT_ID
+                ).build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInWithGoogleOption)
+                    .build()
+                credentialManager.getCredential(activityContext, fallbackRequest)
+            }
+            val credential = response.credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                GoogleIdTokenCredential.createFrom(credential.data)
+            } else {
+                return Result.failure(IllegalStateException("Tipo de credencial Google não suportado."))
+            }
+        } catch (_: GetCredentialCancellationException) {
+            return Result.failure(IllegalStateException("Login com Google cancelado."))
+        } catch (e: Exception) {
+            return Result.failure(
+                IllegalStateException(
+                    e.localizedMessage ?: "Não foi possível conectar com sua conta Google."
+                )
+            )
+        }
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val firebaseCred = GoogleAuthProvider.getCredential(idTokenCredential.idToken, null)
+                val authResult = suspendCancellableCoroutine { cont ->
+                    firebaseAuth.signInWithCredential(firebaseCred)
+                        .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                        .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+                }
+                val fbUser = authResult.user
+                    ?: throw IllegalStateException("Não foi possível autenticar com o Google.")
+
+                val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+                val existing = fetchUserProfile(fbUser.uid, idToken)
+                val profile = if (existing != null && existing.username.isNotBlank()) {
+                    existing.copy(
+                        email = existing.email.ifBlank { fbUser.email.orEmpty() },
+                        isAnonymous = false
+                    )
+                } else {
+                    val googleDisplayName = idTokenCredential.displayName
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: fbUser.displayName?.trim()?.takeIf { it.isNotBlank() }
+                        ?: fbUser.email?.substringBefore("@")?.take(24)?.takeIf { it.isNotBlank() }
+                        ?: "Usuário"
+                    val initialProfile = UserProfile(
+                        uid = fbUser.uid,
+                        username = googleDisplayName.take(24),
+                        avatarColor = NeonAvatarPalette.DEFAULT_COLOR,
+                        bio = "",
+                        photoBase64 = "",
+                        email = fbUser.email.orEmpty(),
+                        isAnonymous = false
+                    )
+                    writeUserProfile(initialProfile, idToken)
+                    initialProfile
+                }
+
+                saveLocalCache(profile)
+                profile
+            }
         }
     }
 
@@ -273,33 +347,36 @@ class SyncWaveAuthManager(private val context: Context) {
             ?: NeonAvatarPalette.DEFAULT_COLOR
 
         if (cleanName.length < 2) {
-            return@withContext Result.failure(IllegalArgumentException("Escolha um nome de usuário com pelo menos 2 caracteres."))
+            return@withContext Result.failure(
+                IllegalArgumentException("Escolha um nome de usuário com pelo menos 2 caracteres.")
+            )
         }
 
-        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuthIfAvailable(context)
-        val uid = if (firebaseAuth != null) {
-            runCatching {
-                val res = suspendCancellableCoroutine { cont ->
-                    firebaseAuth.signInAnonymously()
-                        .addOnSuccessListener { cont.resume(it) }
-                        .addOnFailureListener { cont.resumeWithException(it) }
-                }
-                res.user?.uid
-            }.getOrNull()
-        } else {
-            null
-        } ?: "u_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val firebaseAuth = SyncWaveFirebaseBootstrap.getFirebaseAuth(context)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Serviço de autenticação indisponível no momento.")
+            )
 
         runCatching {
+            val res = suspendCancellableCoroutine { cont ->
+                firebaseAuth.signInAnonymously()
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+            }
+            val uid = res.user?.uid
+                ?: throw IllegalStateException("Não foi possível iniciar sua sessão.")
             val profile = UserProfile(
                 uid = uid,
                 username = cleanName,
                 avatarColor = cleanColor,
+                bio = "",
+                photoBase64 = "",
                 email = "",
                 isAnonymous = true
             )
-            runCatching { writeUserProfile(profile) }
-            saveLocalSession(profile)
+            val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+            writeUserProfile(profile, idToken)
+            saveLocalCache(profile)
             profile
         }
     }
@@ -307,49 +384,178 @@ class SyncWaveAuthManager(private val context: Context) {
     suspend fun updateProfile(
         current: UserProfile,
         newUsername: String,
-        newAvatarColor: String
+        newBio: String,
+        newAvatarColor: String,
+        newPhotoBase64: String
     ): Result<UserProfile> = withContext(Dispatchers.IO) {
-        val cleanName = newUsername.trim()
+        val cleanName = newUsername.trim().take(24)
         if (cleanName.length < 2) {
-            return@withContext Result.failure(IllegalArgumentException("O nome deve ter pelo menos 2 caracteres."))
+            return@withContext Result.failure(
+                IllegalArgumentException("O nome de usuário deve ter pelo menos 2 caracteres.")
+            )
         }
+        val cleanBio = newBio.trim().take(180)
         val cleanColor = newAvatarColor.takeIf { it in NeonAvatarPalette.colors }
             ?: current.avatarColor
-        val updated = current.copy(username = cleanName, avatarColor = cleanColor)
-        runCatching { writeUserProfile(updated) }
-        saveLocalSession(updated)
-        Result.success(updated)
+
+        val updated = current.copy(
+            username = cleanName,
+            bio = cleanBio,
+            avatarColor = cleanColor,
+            photoBase64 = newPhotoBase64
+        )
+
+        runCatching {
+            val idToken = SyncWaveFirebaseBootstrap.getCurrentIdToken(context)
+            writeUserProfile(updated, idToken)
+            saveLocalCache(updated)
+            updated
+        }
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
-        runCatching { SyncWaveFirebaseBootstrap.getFirebaseAuthIfAvailable(context)?.signOut() }
-        context.authDataStore.edit { it.clear() }
-    }
-
-    private suspend fun saveLocalSession(profile: UserProfile) {
-        context.authDataStore.edit { prefs ->
-            prefs[PrefKeys.UID] = profile.uid
-            prefs[PrefKeys.USERNAME] = profile.username
-            prefs[PrefKeys.AVATAR_COLOR] = profile.avatarColor
-            prefs[PrefKeys.EMAIL] = profile.email
-            prefs[PrefKeys.IS_ANONYMOUS] = profile.isAnonymous
+        runCatching { SyncWaveFirebaseBootstrap.getFirebaseAuth(context)?.signOut() }
+        runCatching {
+            CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
         }
+        prefs.edit().clear().apply()
     }
 
-    private fun writeUserProfile(profile: UserProfile) {
+    private fun readLocalCache(): UserProfile? {
+        val uid = prefs.getString(KEY_UID, null)?.trim().orEmpty()
+        val username = prefs.getString(KEY_USERNAME, null)?.trim().orEmpty()
+        if (uid.isBlank() || username.isBlank()) return null
+        val color = prefs.getString(KEY_AVATAR_COLOR, NeonAvatarPalette.DEFAULT_COLOR)
+            ?.takeIf { it.startsWith("#") }
+            ?: NeonAvatarPalette.DEFAULT_COLOR
+        return UserProfile(
+            uid = uid,
+            username = username,
+            avatarColor = color,
+            bio = prefs.getString(KEY_BIO, "").orEmpty(),
+            photoBase64 = prefs.getString(KEY_PHOTO_BASE64, "").orEmpty(),
+            email = prefs.getString(KEY_EMAIL, "").orEmpty(),
+            isAnonymous = prefs.getBoolean(KEY_IS_ANONYMOUS, false)
+        )
+    }
+
+    private fun saveLocalCache(profile: UserProfile) {
+        prefs.edit()
+            .putString(KEY_UID, profile.uid)
+            .putString(KEY_USERNAME, profile.username)
+            .putString(KEY_AVATAR_COLOR, profile.avatarColor)
+            .putString(KEY_BIO, profile.bio)
+            .putString(KEY_PHOTO_BASE64, profile.photoBase64)
+            .putString(KEY_EMAIL, profile.email)
+            .putBoolean(KEY_IS_ANONYMOUS, profile.isAnonymous)
+            .apply()
+    }
+
+    private suspend fun writeUserProfile(profile: UserProfile, idToken: String?) {
+        val map = hashMapOf<String, Any>(
+            "uid" to profile.uid,
+            "username" to profile.username,
+            "avatarColor" to profile.avatarColor,
+            "bio" to profile.bio,
+            "photoBase64" to profile.photoBase64,
+            "email" to profile.email,
+            "isAnonymous" to profile.isAnonymous,
+            "updatedAtMs" to System.currentTimeMillis()
+        )
+
+        // Primary: write via authenticated Firebase Realtime Database SDK
+        val db = SyncWaveFirebaseBootstrap.getRealtimeDatabase(context)
+        if (db != null) {
+            val sdkResult = withTimeoutOrNull(8_000L) {
+                runCatching {
+                    suspendCancellableCoroutine<Unit> { cont ->
+                        db.getReference("users")
+                            .child(AppNetworkConfig.sanitizeSegment(profile.uid))
+                            .setValue(map)
+                            .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+                            .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+                    }
+                }
+            }
+            if (sdkResult?.isSuccess == true) {
+                return
+            }
+        }
+
+        // Fallback: authenticated REST PUT to /users/{uid}.json?auth=<token>
         val payload = JSONObject().apply {
             put("uid", profile.uid)
             put("username", profile.username)
             put("avatarColor", profile.avatarColor)
-            if (profile.email.isNotBlank()) put("email", profile.email)
+            put("bio", profile.bio)
+            put("photoBase64", profile.photoBase64)
+            put("email", profile.email)
             put("isAnonymous", profile.isAnonymous)
             put("updatedAtMs", System.currentTimeMillis())
         }
-        putJsonOrThrow(AppNetworkConfig.userProfileUrl(profile.uid), payload)
+        val url = SyncWaveFirebaseBootstrap.appendAuthToken(
+            AppNetworkConfig.userProfileUrl(profile.uid),
+            idToken
+        )
+        val req = Request.Builder()
+            .url(url)
+            .put(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val errBody = resp.body?.string()?.take(200).orEmpty()
+                throw IllegalStateException(
+                    errBody.ifBlank { "Erro HTTP ${resp.code} ao salvar perfil." }
+                )
+            }
+        }
     }
 
-    private fun fetchUserProfile(uid: String): UserProfile? {
-        val obj = fetchJson(AppNetworkConfig.userProfileUrl(uid)) ?: return null
+    private suspend fun fetchUserProfile(uid: String, idToken: String?): UserProfile? {
+        val db = SyncWaveFirebaseBootstrap.getRealtimeDatabase(context)
+        if (db != null) {
+            val snapshotProfile = withTimeoutOrNull(4_500L) {
+                runCatching {
+                    suspendCancellableCoroutine<UserProfile?> { cont ->
+                        db.getReference("users")
+                            .child(AppNetworkConfig.sanitizeSegment(uid))
+                            .get()
+                            .addOnSuccessListener { snap ->
+                                if (!cont.isActive) return@addOnSuccessListener
+                                val name = snap.child("username").getValue(String::class.java)?.trim().orEmpty()
+                                if (name.isBlank()) {
+                                    cont.resume(null)
+                                    return@addOnSuccessListener
+                                }
+                                val color = snap.child("avatarColor").getValue(String::class.java)
+                                    ?.takeIf { it.startsWith("#") }
+                                    ?: NeonAvatarPalette.DEFAULT_COLOR
+                                cont.resume(
+                                    UserProfile(
+                                        uid = uid,
+                                        username = name,
+                                        avatarColor = color,
+                                        bio = snap.child("bio").getValue(String::class.java).orEmpty(),
+                                        photoBase64 = snap.child("photoBase64").getValue(String::class.java).orEmpty(),
+                                        email = snap.child("email").getValue(String::class.java).orEmpty(),
+                                        isAnonymous = snap.child("isAnonymous").getValue(Boolean::class.java) ?: false
+                                    )
+                                )
+                            }
+                            .addOnFailureListener {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                    }
+                }.getOrNull()
+            }
+            if (snapshotProfile != null) return snapshotProfile
+        }
+
+        val url = SyncWaveFirebaseBootstrap.appendAuthToken(
+            AppNetworkConfig.userProfileUrl(uid),
+            idToken
+        )
+        val obj = fetchJson(url) ?: return null
         val name = obj.optString("username").trim()
         if (name.isBlank()) return null
         val color = obj.optString("avatarColor", NeonAvatarPalette.DEFAULT_COLOR)
@@ -359,6 +565,8 @@ class SyncWaveAuthManager(private val context: Context) {
             uid = uid,
             username = name,
             avatarColor = color,
+            bio = obj.optString("bio"),
+            photoBase64 = obj.optString("photoBase64"),
             email = obj.optString("email"),
             isAnonymous = obj.optBoolean("isAnonymous", false)
         )
@@ -374,27 +582,5 @@ class SyncWaveAuthManager(private val context: Context) {
                 JSONObject(body)
             }
         }.getOrNull()
-    }
-
-    private fun putJsonOrThrow(url: String, json: JSONObject) {
-        val req = Request.Builder()
-            .url(url)
-            .put(json.toString().toRequestBody(jsonMediaType))
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Erro de conexão ao salvar sua conta. Tente novamente.")
-            }
-        }
-    }
-
-    private fun sha256Hex(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
-
-    private fun pbkdf2Hash(password: String, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(password.toCharArray(), salt, 100_000, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 }

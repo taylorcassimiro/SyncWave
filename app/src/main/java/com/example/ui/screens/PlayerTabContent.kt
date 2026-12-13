@@ -10,15 +10,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,6 +54,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -121,6 +125,7 @@ fun PlayerTabContent(
     onChatDraftChange: (String) -> Unit,
     onSendChatMessage: () -> Unit,
     onDismissChatMessage: (String) -> Unit,
+    applyBottomNavBarInset: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val canPauseVideo = roomState.canLocalUserPauseVideo
@@ -133,15 +138,38 @@ fun PlayerTabContent(
 
     val scrollState = rememberScrollState()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
-    ) {
+    Scaffold(
+        containerColor = ObsidianBackground,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ObsidianBackground)
+                    .imePadding()
+                    .then(
+                        if (applyBottomNavBarInset) Modifier.navigationBarsPadding()
+                        else Modifier
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                RoomChatInputBar(
+                    value = chatDraft,
+                    onValueChange = onChatDraftChange,
+                    onSend = onSendChatMessage,
+                    isTranslucentHud = false,
+                    inputTestTag = "player_chat_input",
+                    sendTestTag = "player_chat_send_button",
+                    enabled = canChat
+                )
+            }
+        },
+        modifier = modifier.fillMaxSize()
+    ) { scaffoldPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(scaffoldPadding)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -573,24 +601,6 @@ fun PlayerTabContent(
             // Space so content never hides behind the floating hold-to-talk button
             Spacer(modifier = Modifier.height(74.dp))
         }
-
-        // Room Chat Input Bar pinned at bottom (respects imePadding)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ObsidianBackground)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            RoomChatInputBar(
-                value = chatDraft,
-                onValueChange = onChatDraftChange,
-                onSend = onSendChatMessage,
-                isTranslucentHud = false,
-                inputTestTag = "player_chat_input",
-                sendTestTag = "player_chat_send_button",
-                enabled = canChat
-            )
-        }
     }
 
     if (showDirectUrlDialog) {
@@ -689,38 +699,61 @@ private fun SessionChatCard(
                 ) {
                     items(messages, key = { it.id }) { msg ->
                         val isMine = msg.senderId == localUserId
-                        val nameColor = participantColors[msg.senderId]
-                            ?: if (isMine) SignalEmerald else AcousticCyan
+                        val nameColor = participantColors[msg.senderId] ?: AcousticCyan
+                        val bubbleShape = RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isMine) 16.dp else 4.dp,
+                            bottomEnd = if (isMine) 4.dp else 16.dp
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
                         ) {
                             Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+                                modifier = Modifier
+                                    .widthIn(max = 280.dp)
+                                    .clip(bubbleShape)
+                                    .background(
+                                        if (isMine) AcousticCyan.copy(alpha = 0.22f)
+                                        else ObsidianSurfaceVariant
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isMine) AcousticCyan.copy(alpha = 0.55f)
+                                        else ObsidianOutline.copy(alpha = 0.7f),
+                                        shape = bubbleShape
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text(
-                                    text = if (isMine) "${msg.senderName} (Você)" else msg.senderName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = nameColor,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (!isMine) {
+                                    Text(
+                                        text = msg.senderName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = nameColor,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                }
                                 Text(
                                     text = msg.text,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White
                                 )
+                                val formattedTime = formatSessionChatTime(msg.timestamp)
+                                if (formattedTime.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = formattedTime,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = formatSessionChatTime(msg.timestamp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }

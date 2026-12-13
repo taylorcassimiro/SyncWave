@@ -35,6 +35,7 @@ data class RoomParticipant(
     val id: String,
     val name: String,
     val avatarColor: String = "#00E5FF",
+    val photoBase64: String = "",
     val role: ParticipantRole = ParticipantRole.GUEST,
     val permissions: ParticipantPermissionOverrides = ParticipantPermissionOverrides(),
     val isSpeaking: Boolean = false,
@@ -117,8 +118,15 @@ data class PrivateChatMessage(
     val senderId: String,
     val senderName: String,
     val text: String,
-    val timestamp: Long
-)
+    val timestamp: Long,
+    val type: String = TYPE_TEXT,
+    val imageBase64: String = ""
+) {
+    companion object {
+        const val TYPE_TEXT = "TEXT"
+        const val TYPE_IMAGE = "IMAGE"
+    }
+}
 
 fun buildPrivateChatId(uid1: String, uid2: String): String {
     return listOf(uid1, uid2).sorted().joinToString("_")
