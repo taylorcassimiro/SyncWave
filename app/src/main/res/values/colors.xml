@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cinema_plum_void">#FF160818</color>
+    <color name="cinema_plum_base">#FF1E0B24</color>
+    <color name="cinema_coral">#FFFF7A59</color>
+    <color name="cinema_amber">#FFFFB35C</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,23 @@
+﻿# Chaves e configuracoes locais sensiveis
+*.keystore
+*.jks
+google-services.json
+local.properties
+syncwave_keys/
+
+# Builds e caches do Android/Gradle
+.gradle/
+build/
+app/build/
+builds/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Arquivos locais da IDE
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/caches/
+*.iml
+
+*google-services*.json

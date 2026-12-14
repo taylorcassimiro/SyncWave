@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">SyncWave</string>
+    <string name="app_tagline">Assista vídeos, filmes e músicas em sincronia com amigos</string>
+    <string name="lobby_create_room_title">Criar Sala como Anfitrião</string>
+    <string name="lobby_create_room_subtitle">Escolha um nome e defina se a sala será pública ou privada.</string>
+    <string name="lobby_create_room_button">Criar Sala</string>
+    <string name="lobby_join_room_title">Entrar com Código</string>
+    <string name="lobby_join_room_code_label">Código de 6 dígitos</string>
+    <string name="lobby_join_room_button">Entrar na Sala</string>
+    <string name="lobby_share_invite">Compartilhar Link da Sala</string>
+    <string name="room_code_prefix">SALA</string>
+    <string name="room_role_host">Anfitrião</string>
+    <string name="room_role_admin">Admin</string>
+    <string name="room_role_guest">Convidado</string>
+    <string name="voice_hold_to_talk">Segurar para Falar</string>
+    <string name="voice_live">NO AR</string>
+    <string name="voice_mic_permission_needed">Permita o microfone para usar Segurar para Falar.</string>
+    <string name="tab_player">Player</string>
+    <string name="tab_browser">Web</string>
+    <string name="tab_private">Privado</string>
+    <string name="tab_room">Sala</string>
+    <string name="source_local_file">Arquivo Local</string>
+    <string name="source_web_link">Link Direto</string>
+    <string name="source_detected_streams">Vídeos encontrados</string>
+    <string name="source_send_to_room">Enviar para a sala</string>
+    <string name="fullscreen_enter">Tela Cheia</string>
+    <string name="fullscreen_exit">Sair da Tela Cheia</string>
+    <string name="settings_participants_title">Participantes</string>
+    <string name="settings_ban_user">Banir da Sala</string>
+    <string name="settings_banned_users">Banidos da Sala</string>
+    <string name="settings_unban">Desbanir</string>
+    <string name="notification_channel_name">Reprodução SyncWave</string>
+    <string name="notification_channel_desc">Mantém o áudio e a sincronização da sala ativos em segundo plano.</string>
+    <string name="notification_playing_title">SyncWave em reprodução</string>
+    <string name="notification_private_subtitle">Reprodução sincronizada ativa na sala</string>
+</resources>
